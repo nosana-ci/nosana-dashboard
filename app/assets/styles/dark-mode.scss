@@ -552,39 +552,6 @@
   }
 
   /* Components ----------------------------------------------------------- */
-  .json-editor-container {
-    background-color: $grey-darker !important;
-    border-color: $grey-dark;
-
-    .json-editor {
-      background-color: $grey-darker !important;
-
-      :deep(.jse-main) {
-        background-color: $grey-darker !important;
-      }
-
-      :deep(.jse-contents) {
-        background-color: $grey-darker !important;
-      }
-
-      :deep(.jse-text-mode) {
-        background-color: $grey-darker !important;
-      }
-
-      :deep(.cm-editor) {
-        background-color: $grey-darker !important;
-      }
-
-      :deep(.cm-focused) {
-        background-color: $grey-darker !important;
-      }
-    }
-  }
-
-  .box .json-editor-container {
-    background-color: $grey-darker !important;
-  }
-
   .vjs-tree-node.is-highlight,
   .vjs-tree-node:hover {
     background-color: $grey-darker;

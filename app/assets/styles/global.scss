@@ -1681,46 +1681,16 @@ html.dark-mode .modal-card-head {
 
 /* Global class for JSON editor containers to ensure consistent styling */
 .json-editor-container {
-  background-color: $black-ter !important;
   border-radius: 10px;
   padding: 0;
   margin-top: 0.2rem;
   overflow: hidden;
   position: relative; /* For copy button positioning */
 
+  /* Surfaces and borders are themed in Common/JsonEditor.vue. */
   .json-editor {
     min-height: 300px;
-    border: none;
-    border-radius: 10px;
-    background-color: $black-ter !important;
-
-    .jse-main {
-      border: none;
-      background-color: $black-ter !important;
-    }
-
-    .jse-contents {
-      border-radius: 10px;
-      background-color: $black-ter !important;
-    }
-
-    .jse-text-mode {
-      background-color: $black-ter !important;
-    }
-
-    .cm-editor {
-      background-color: $black-ter !important;
-    }
-
-    .cm-focused {
-      background-color: $black-ter !important;
-    }
   }
-}
-
-/* Override any box backgrounds when containing JSON editor */
-.box .json-editor-container {
-  background-color: $black-ter !important;
 }
 
 /* ==========================================================================

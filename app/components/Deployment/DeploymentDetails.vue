@@ -6,9 +6,12 @@
         <!-- Runs on: a pinned market, the GPUs, or any GPU -->
         <div class="stat">
           <span class="k">Runs on</span>
-          <span class="v sm" :title="runsOn.title ?? runsOn.main">{{
-            runsOn.main
-          }}</span>
+          <CommonHoverTip
+            class="v sm"
+            :text="runsOn.title"
+            :title="runsOn.title ? undefined : runsOn.main"
+            >{{ runsOn.main }}</CommonHoverTip
+          >
           <span class="gpu-addr" :title="deployment.market ?? undefined">{{
             runsOn.sub
           }}</span>
