@@ -188,8 +188,14 @@ button[class*="repair"],
 .json-editor {
   /* Match the deployment logs' terminal font (same fallback stack). */
   --jse-font-family-mono: "JetBrains Mono", monospace;
+  /* We draw the rounded frame; drop the library's square inner border. */
+  --jse-main-border: none;
   border-radius: 10px;
   overflow: hidden;
+}
+/* CodeMirror's dotted focus outline draws square corners inside the frame. */
+.json-editor .cm-editor.cm-focused {
+  outline: none;
 }
 .json-editor .cm-gutters {
   display: none !important;
@@ -205,7 +211,6 @@ button[class*="repair"],
   --jse-panel-border: #{$code-surface-border};
   --jse-panel-color: #c9d1d9;
   --jse-panel-color-readonly: #6e7681;
-  --jse-main-border: #{$code-surface-border};
   --jse-text-color: #c9d1d9;
   --jse-value-color: #c9d1d9;
   /* One Dark syntax palette on the logs' dark ground — warm, distinct hues that

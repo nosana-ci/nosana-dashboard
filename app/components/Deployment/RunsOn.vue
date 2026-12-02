@@ -1,12 +1,9 @@
 <template>
   <span class="runs-on">
     <span>
-      <span
-        class="runs-on-main"
-        :class="{ 'has-title': value.title }"
-        :title="value.title"
-        >{{ value.main }}</span
-      >
+      <CommonHoverTip class="runs-on-main" :text="value.title">{{
+        value.main
+      }}</CommonHoverTip>
       <span v-if="value.tag" class="runs-on-tag">{{ value.tag }}</span>
     </span>
     <span class="runs-on-sub">{{ value.sub }}</span>
@@ -30,12 +27,6 @@ defineProps<{ value: RunsOn }>();
 .runs-on-main {
   font-weight: 600;
   white-space: nowrap;
-
-  &.has-title {
-    text-decoration: underline dotted;
-    text-underline-offset: 3px;
-    cursor: help;
-  }
 }
 
 .runs-on-tag {

@@ -949,6 +949,7 @@ const filteredTemplates = computed(() => {
 
 .featured-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -956,9 +957,10 @@ const filteredTemplates = computed(() => {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-// The variant picker takes the room left of the Use template button.
+// The variant picker takes the room left of the Use template button, and
+// wraps onto its own row when that room is narrower than its content.
 .featured-variant {
-  flex: 1;
+  flex: 1 1 240px;
   min-width: 0;
 }
 

@@ -2,7 +2,7 @@ const STORAGE_KEY = "post_verify_redirect";
 
 // The value is replayed into router.push, so only same-origin paths are stored;
 // anything absolute would turn the verification link into an open redirect.
-const isSafePath = (path: string) =>
+export const isSafePath = (path: string) =>
   path.startsWith("/") && !path.startsWith("//");
 
 // Email verification opens its own tab from the user's mail client, so the

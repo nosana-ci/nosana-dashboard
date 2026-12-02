@@ -130,6 +130,7 @@ function place() {
     style: {
       left: `${rect.left}px`,
       minWidth: `${rect.width}px`,
+      maxWidth: `min(440px, ${window.innerWidth - rect.left - 16}px)`,
       ...(up
         ? { bottom: `${window.innerHeight - rect.top + 6}px` }
         : { top: `${rect.bottom + 6}px` }),
