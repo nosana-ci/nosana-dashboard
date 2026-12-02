@@ -146,12 +146,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { useToast } from "vue-toastification";
 import Logo from "~/components/Logo.vue";
 import { useSuperTokens } from "~/composables/useSuperTokens";
-import { takePostVerifyRedirect } from "~/utils/postVerifyRedirect";
+import {
+  isSafePath,
+  takePostVerifyRedirect,
+} from "~/utils/postVerifyRedirect";
 
 definePageMeta({
   layout: false,
@@ -167,6 +170,11 @@ const {
   userData,
   checkSession,
 } = useSuperTokens();
+
+const destination = computed(() => {
+  const redirect = route.query.redirect;
+  return typeof redirect === "string" && isSafePath(redirect) ? redirect : null;
+});
 
 const colorMode = useColorMode();
 const isDarkMode = computed(() => colorMode.value === "dark");
@@ -185,23 +193,65 @@ const emailSent = ref(false);
 const isVerified = ref(false);
 const isReady = ref(false);
 
+// The tab waiting here continues by itself once the email is verified elsewhere.
+const POLL_MS = 3000;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let polling = false;
+
+const stopPolling = () => {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+  document.removeEventListener("visibilitychange", pollIfVisible);
+};
+
+const pollVerified = async () => {
+  if (polling || isVerified.value) return;
+  polling = true;
+  try {
+    if (await checkEmailVerification()) {
+      stopPolling();
+      isVerified.value = true;
+      continueAfterVerify();
+    }
+  } finally {
+    polling = false;
+  }
+};
+
+function pollIfVisible() {
+  if (document.visibilityState === "visible") void pollVerified();
+}
+
 onMounted(async () => {
-  await checkSession(false);
+  const hasSession = await checkSession(false);
   isReady.value = true;
 
   token.value = (route.query.token as string) || null;
 
   if (hasToken.value) {
     await handleVerifyEmail();
+    return;
+  }
+
+  if (hasSession) {
+    pollTimer = setInterval(pollIfVisible, POLL_MS);
+    document.addEventListener("visibilitychange", pollIfVisible);
+    void pollVerified();
   }
 });
 
+onBeforeUnmount(stopPolling);
+
 const goToLogin = () => {
-  router.push("/");
+  router.push(
+    destination.value ? { path: "/", query: { redirect: destination.value } } : "/",
+  );
 };
 
 const continueAfterVerify = () => {
-  router.push(takePostVerifyRedirect() ?? "/deployments/create");
+  router.push(
+    destination.value ?? takePostVerifyRedirect() ?? "/deployments/create",
+  );
 };
 
 const handleSendVerification = async () => {

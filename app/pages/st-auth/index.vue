@@ -136,6 +136,7 @@ import { faCoins } from "@fortawesome/free-solid-svg-icons";
 import Loader from "~/components/Loader.vue";
 import ScopeCheck from "~/components/Account/ScopeCheck.vue";
 import { useSuperTokens } from "~/composables/useSuperTokens";
+import { rememberPostVerifyRedirect } from "~/utils/postVerifyRedirect";
 
 // Authorization-server login + consent page for the client-manager OAuth 2.1
 // provider (SuperTokens Unified Login). The provider redirects here with a
@@ -161,7 +162,7 @@ interface ClientInfo {
 }
 
 const route = useRoute();
-const { userData, checkSession } = useSuperTokens();
+const { userData, isEmailVerified, checkSession } = useSuperTokens();
 
 const status = ref<"loading" | "consent" | "working" | "error">("loading");
 const error = ref<string | null>(null);
@@ -305,6 +306,15 @@ onMounted(async () => {
     // Make sure we have the user's profile (email) for the consent screen.
     if (!userData.value) {
       await checkSession();
+    }
+
+    if (isEmailVerified.value === false) {
+      rememberPostVerifyRedirect(route.fullPath);
+      await navigateTo({
+        path: "/st-auth/verify-email",
+        query: { redirect: route.fullPath },
+      });
+      return;
     }
 
     const res = await getLoginChallengeInfo({ loginChallenge });

@@ -32,7 +32,11 @@
             <template v-if="isSignUpMode">
               <h1 class="login-title">Create Your Account</h1>
               <p class="login-subtitle">
-                Sign up to build with the Nosana AI Platform
+                {{
+                  oauthLogin
+                    ? `Create a Nosana account to continue to ${oauthAppName}`
+                    : "Sign up to build with the Nosana AI Platform"
+                }}
               </p>
 
               <form @submit.prevent="handleEmailSubmit" class="email-form">
@@ -113,7 +117,8 @@
 
             <!-- SIGN IN MODE - Original login with all options -->
             <template v-else>
-              <h1 class="login-title">
+              <h1 v-if="oauthLogin" class="login-title">Sign in with Nosana</h1>
+              <h1 v-else class="login-title">
                 {{
                   isCampaignMode
                     ? freeCreditsEnabled === false
@@ -126,6 +131,10 @@
                 <template v-if="isCampaignMode && freeCreditsEnabled === false">
                   Free credits are currently unavailable. Please check back
                   soon.
+                </template>
+                <template v-else-if="oauthLogin">
+                  Sign in or create a Nosana account to continue to
+                  {{ oauthAppName }}
                 </template>
                 <template v-else>
                   Sign in or create an account to build with the Nosana AI
@@ -247,7 +256,7 @@
               </button>
 
               <!-- Wallet Connection Button -->
-              <div class="wallet-section" v-if="!isCampaignMode">
+              <div class="wallet-section" v-if="!isCampaignMode && !oauthLogin">
                 <!-- Connection Status -->
                 <div
                   v-if="connected && account"
@@ -390,6 +399,8 @@ import { useOAuthLogin } from "~/composables/useOAuthLogin";
 import { useAPI } from "~/composables/useAPI";
 import { createAuthCookiesKey } from "~/utils/createAuthCookiesKey";
 import { rememberPostVerifyRedirect } from "~/utils/postVerifyRedirect";
+import { loginChallengeFromRedirect } from "~/utils/oauthLogin";
+import { getLoginChallengeInfo } from "supertokens-web-js/recipe/oauth2provider";
 
 declare global {
   interface Window {
@@ -435,6 +446,24 @@ const toast = useToast();
 const config = useRuntimeConfig().public;
 const recaptchaSiteKey = config.recaptcha_site_key as string | undefined;
 const isSignupCaptchaEnabled = computed(() => Boolean(recaptchaSiteKey));
+
+// Third-party "Login with Nosana": needs a Nosana account, so no wallet login.
+const oauthLoginChallenge = computed(() =>
+  loginChallengeFromRedirect(route.query.redirect as string | undefined),
+);
+const oauthLogin = computed(() => oauthLoginChallenge.value !== null);
+const oauthClientName = ref<string | null>(null);
+const oauthAppName = computed(() => oauthClientName.value || "the app");
+
+const loadOAuthClientName = async () => {
+  if (!oauthLoginChallenge.value) return;
+  try {
+    const res = await getLoginChallengeInfo({
+      loginChallenge: oauthLoginChallenge.value,
+    });
+    if (res.status === "OK") oauthClientName.value = res.info.clientName || null;
+  } catch {}
+};
 
 // Email/Password form state
 const email = ref("");
@@ -690,7 +719,9 @@ const handleEmailSubmit = async () => {
       if (isEmailVerified.value === false) {
         // Verification happens in whichever tab the emailed link opens, so the
         // caller's destination has to be parked rather than carried in the URL.
-        rememberPostVerifyRedirect(route.query.redirect as string | undefined);
+        const redirect = route.query.redirect as string | undefined;
+        rememberPostVerifyRedirect(redirect);
+        const verifyQuery = redirect ? { redirect } : {};
 
         // Send verification email on signup
         if (isSignUpMode.value) {
@@ -699,12 +730,13 @@ const handleEmailSubmit = async () => {
           } catch (e) {
             console.error("Failed to send verification email:", e);
           }
-          router.replace(
-            `/st-auth/verify-email?email=${encodeURIComponent(email.value)}`,
-          );
+          router.replace({
+            path: "/st-auth/verify-email",
+            query: { email: email.value, ...verifyQuery },
+          });
           return;
         }
-        router.replace("/st-auth/verify-email");
+        router.replace({ path: "/st-auth/verify-email", query: verifyQuery });
         return;
       }
 
@@ -742,11 +774,13 @@ const handleEmailSubmit = async () => {
 
 // Check authentication on mount
 onMounted(async () => {
+  void loadOAuthClientName();
+
   // Check SuperTokens session; the destination page fetches the profile itself
   const hasSession = await checkSession(false);
 
   // Check if user is already authenticated
-  const walletAuthenticated = checkWalletAuth();
+  const walletAuthenticated = !oauthLogin.value && checkWalletAuth();
   const isAuthenticated =
     superTokensAuth.value || walletAuthenticated || hasSession;
 
@@ -778,6 +812,8 @@ onMounted(async () => {
     window.close();
     return;
   }
+
+  if (oauthLogin.value) return;
 
   // Wait for wallet auto-connect
   if (!connected.value && wallets.value && wallets.value.length > 0) {
