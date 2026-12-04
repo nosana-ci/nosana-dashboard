@@ -54,7 +54,7 @@ export function parseJobResult(
           ++seq.value, jobId, opId,
           isError ? 'error' : 'system',
           opEndTs > 0 ? opEndTs + 1 : 0,
-          `<span class="${isError ? 'ansi-red-fg' : 'ansi-blue-fg'}">Exited with status ${escapeHtml(String(opState.status))} with code ${opState.exitCode}</span>`,
+          `<span class="${isError ? 'ansi-red-fg' : 'ansi-blue-fg'}">Exited with status ${escapeHtml(String(opState.status))} with code ${escapeHtml(String(opState.exitCode))}</span>`,
         ));
       }
 
