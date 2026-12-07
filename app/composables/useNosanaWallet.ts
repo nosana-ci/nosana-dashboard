@@ -2,6 +2,7 @@ import { useWallet } from "@nosana/solana-vue";
 import { useCookies } from '@vueuse/integrations/useCookies'
 
 import { createAuthCookiesKey } from "~/utils/createAuthCookiesKey";
+import { generateWalletApiHeaders } from "~/utils/generateWalletApiHeaders";
 
 export function useNosanaWallet() {
   const { nosana } = useKit();
@@ -47,22 +48,16 @@ export function useNosanaWallet() {
   const signMessageError = ref(false);
 
   const generateAuthHeaders = async (
-    options?: { key?: string; includeTime?: boolean; forceNew?: boolean }
+    options?: { forceNew?: boolean }
   ): Promise<Headers> => {
     try {
-      if (options?.forceNew) {
-        if (account.value?.address) {
-          cookies.remove(createAuthCookiesKey(account.value.address));
-        }
-      }
-
-      const headerName = options?.key || 'NosanaApiAuthorization';
-      const message = options?.includeTime ? Date.now().toString() : 'nosana-auth';
-      
-      return await nosana.value.authorization.generateHeaders(
-        message,
-        { key: headerName, includeTime: options?.includeTime ?? false }
-      );
+      const address = account.value?.address;
+      return await generateWalletApiHeaders(nosana.value, {
+        forceNew: options?.forceNew,
+        clearCache: address
+          ? () => cookies.remove(createAuthCookiesKey(address))
+          : undefined,
+      });
     } catch (error) {
       signMessageError.value = true;
       throw error as Error;

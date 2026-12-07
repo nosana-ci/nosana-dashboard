@@ -1,4 +1,5 @@
 import { useSuperTokens } from "~/composables/useSuperTokens";
+import { createAuthCookiesKey } from "~/utils/createAuthCookiesKey";
 
 export default defineNuxtRouteMiddleware(async (to, from) => {
   const config = useRuntimeConfig();
@@ -58,7 +59,7 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
       }
 
       if (!walletAuthenticated && (sessionCookie.value as any)?.address) {
-        const authCookieKey = `nosana_auth_${config.public.network}_${(sessionCookie.value as any).address}`;
+        const authCookieKey = createAuthCookiesKey((sessionCookie.value as any).address);
         const authCookie = useCookie(authCookieKey);
         if (authCookie.value) {
           walletAuthenticated = true;
