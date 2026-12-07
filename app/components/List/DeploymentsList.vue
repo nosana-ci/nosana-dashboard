@@ -328,14 +328,12 @@ const debouncedRefresh = useDebounceFn(refreshDeployments, 500);
 
 watch(
   () => [
-    currentPage.value,
-    props.itemsPerPage,
-    searchQuery.value,
-    statusQuery.value,
-    runsOnQuery.value,
+    isAuthenticated.value, nosana.value.wallet?.address,
+    currentPage.value, props.itemsPerPage,
+    searchQuery.value, statusQuery.value, runsOnQuery.value,
   ],
   () => {
-    debouncedRefresh();
+    if (isAuthenticated.value || nosana.value.wallet) debouncedRefresh();
   },
   { immediate: true },
 );

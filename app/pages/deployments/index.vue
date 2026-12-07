@@ -21,16 +21,19 @@ const { nosana } = useKit();
 const checkingDeployments = ref(true);
 
 watch(
-  [superTokensAuth, isLoading, connected],
-  async ([auth, loading, conn]) => {
+  [superTokensAuth, isLoading, connected, nosana],
+  async ([auth, loading, conn, client]) => {
     if (!loading && !auth && !conn) {
       router.push("/deployments/create");
       return;
     }
-    if (!loading && (auth || conn)) {
+    // Wait until the wallet signer is attached to the Kit client in wallet mode
+    // so the initial check does not fire an unauthenticated request.
+    if (!loading && (auth || (conn && client.wallet))) {
+      if (!checkingDeployments.value) return;
       try {
         // @ts-ignore
-        const result = await nosana.value.api.deployments.list({ limit: 10 });
+        const result = await client.api.deployments.list({ limit: 10 });
         if (!result.deployments || result.deployments.length === 0) {
           router.replace("/deployments/create");
           return;

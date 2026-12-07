@@ -17,6 +17,7 @@ import { useCookies } from "@vueuse/integrations/useCookies";
 import type { CookieSetOptions } from "universal-cookie";
 import { createAuthCookiesKey } from "~/utils/createAuthCookiesKey";
 import { buildNosanaApiConfig } from "~/utils/buildNosanaApiConfig";
+import { deduplicateWalletMessageSigning } from "~/utils/deduplicateWalletMessageSigning";
 import { useSuperTokens } from "~/composables/useSuperTokens";
 
 const config = useRuntimeConfig();
@@ -67,7 +68,7 @@ export function useKit() {
     const m = modifyingSigner.value;
     const p = partialSigner.value;
     if (!m || !p) return null;
-    return { ...m, ...p, address: m.address };
+    return deduplicateWalletMessageSigning({ ...m, ...p, address: m.address });
   });
 
   const connected = computed(

@@ -226,9 +226,9 @@ const loadDeploymentsTargeting = async () => {
 };
 
 watch(
-  [isAuthenticated, connected],
-  ([auth, conn]) => {
-    if (auth || conn) loadDeploymentsTargeting();
+  [isAuthenticated, connected, nosana],
+  ([auth, conn, client]) => {
+    if (auth || (conn && client.wallet)) loadDeploymentsTargeting();
   },
   { immediate: true },
 );
