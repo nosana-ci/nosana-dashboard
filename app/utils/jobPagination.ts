@@ -1,3 +1,11 @@
+/** A position in the indexer's GET /jobs list: its order and the cursor to resume from. */
+export type JobsPage = { order: "desc" | "asc"; cursor: string | null };
+
+export const newestJobsPage = (): JobsPage => ({ order: "desc", cursor: null });
+
+export const jobsPageQuery = (page: JobsPage) =>
+  `&order=${page.order}${page.cursor ? `&cursor=${page.cursor}` : ""}`;
+
 // Comma-separated job-state filters for the deployment jobs endpoint.
 export const ACTIVE_JOB_STATES = "QUEUED,RUNNING";
 export const HISTORY_JOB_STATES = "COMPLETED,STOPPED";
