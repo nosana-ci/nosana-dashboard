@@ -62,57 +62,64 @@
         </div>
 
         <div v-else class="box">
-          <div
-            class="is-flex is-justify-content-space-between is-align-items-center mb-3"
-          >
-            <h2 class="title is-5 mb-0">1. Meet the requirements</h2>
-            <span class="tag is-rounded"
-              >{{ checksDone }} of {{ me.checks.length }}</span
+          <template v-if="me.checks.length">
+            <div
+              class="is-flex is-justify-content-space-between is-align-items-center mb-3"
             >
-          </div>
-
-          <div
-            v-for="check in me.checks"
-            :key="check.id"
-            class="is-flex is-align-items-center py-3 requirement"
-          >
-            <StatusMark
-              :tone="check.ok ? 'ok' : check.blocking ? 'danger' : 'warn'"
-              :size="16"
-              class="mr-3"
-            />
-            <div class="is-flex-grow-1">
-              <p>{{ check.label }}</p>
-              <p v-if="requirementNote(check)" class="is-size-7 has-text-grey">
-                {{ requirementNote(check) }}
-              </p>
+              <h2 class="title is-5 mb-0">1. Meet the requirements</h2>
+              <span class="tag is-rounded"
+                >{{ checksDone }} of {{ me.checks.length }}</span
+              >
             </div>
-            <button
-              v-if="check.id === GITHUB_CHECK_ID && !check.ok"
-              type="button"
-              class="button is-dark is-small ml-3"
-              :class="{ 'is-loading': connecting }"
-              @click="connect"
-            >
-              Connect GitHub
-            </button>
-            <a
-              v-else-if="githubAction(check)"
-              :href="githubAction(check)!.href"
-              target="_blank"
-              rel="noopener"
-              class="button is-small ml-3"
-            >
-              {{ githubAction(check)!.label }}
-            </a>
-          </div>
-          <p v-if="checkError" class="help is-danger">{{ checkError }}</p>
-          <p v-if="connectError" class="help is-danger">{{ connectError }}</p>
 
-          <form class="mt-6" @submit.prevent="submit">
-            <h2 class="title is-5">2. Your details</h2>
+            <div
+              v-for="check in me.checks"
+              :key="check.id"
+              class="is-flex is-align-items-center py-3 requirement"
+            >
+              <StatusMark
+                :tone="check.ok ? 'ok' : check.blocking ? 'danger' : 'warn'"
+                :size="16"
+                class="mr-3"
+              />
+              <div class="is-flex-grow-1">
+                <p>{{ check.label }}</p>
+                <p
+                  v-if="requirementNote(check)"
+                  class="is-size-7 has-text-grey"
+                >
+                  {{ requirementNote(check) }}
+                </p>
+              </div>
+              <button
+                v-if="check.id === GITHUB_CHECK_ID && !check.ok"
+                type="button"
+                class="button is-dark is-small ml-3"
+                :class="{ 'is-loading': connecting }"
+                @click="connect"
+              >
+                Connect GitHub
+              </button>
+              <a
+                v-else-if="githubAction(check)"
+                :href="githubAction(check)!.href"
+                target="_blank"
+                rel="noopener"
+                class="button is-small ml-3"
+              >
+                {{ githubAction(check)!.label }}
+              </a>
+            </div>
+            <p v-if="checkError" class="help is-danger">{{ checkError }}</p>
+            <p v-if="connectError" class="help is-danger">{{ connectError }}</p>
+          </template>
 
-            <div class="field">
+          <form :class="{ 'mt-6': me.checks.length }" @submit.prevent="submit">
+            <h2 class="title is-5">
+              {{ me.checks.length ? "2. Your details" : "Your details" }}
+            </h2>
+
+            <div v-if="hasForkCheck" class="field">
               <label class="label" for="fork-url">Fork URL</label>
               <div class="control">
                 <input
@@ -125,27 +132,24 @@
               </div>
             </div>
 
-            <div class="field">
-              <label class="label" for="superteam"
-                >Superteam Earn username</label
+            <!-- Single-line fields share a row; long text gets the full width. -->
+            <div class="columns is-multiline is-variable is-2">
+              <div
+                v-for="field in inputFields"
+                :key="field.key"
+                class="column"
+                :class="field.type === 'textarea' ? 'is-12' : 'is-6'"
               >
-              <div class="control">
-                <input
-                  id="superteam"
-                  v-model.trim="form.superteamEarnUsername"
-                  class="input"
-                  type="text"
-                  required
+                <CampaignFieldInput
+                  v-model="answers[field.key]!"
+                  :field="field"
                 />
               </div>
             </div>
 
-            <div v-if="campaign.requireWalletVerification" class="field">
+            <div v-if="campaign.requireWalletVerification" class="field mb-5">
               <label class="label">Solana wallet</label>
-              <div
-                v-if="verifiedWallet"
-                class="is-flex is-align-items-center"
-              >
+              <div v-if="verifiedWallet" class="is-flex is-align-items-center">
                 <StatusMark tone="ok" :size="16" class="mr-2" />
                 <span>{{ shortAddress(verifiedWallet.address) }}</span>
                 <a
@@ -197,27 +201,13 @@
               </template>
             </div>
 
-            <label class="label mt-5">
-              Socials
-              <span class="has-text-grey has-text-weight-normal"
-                >(optional)</span
-              >
-            </label>
-            <div class="columns is-multiline is-variable is-2 mb-4">
-              <div
-                v-for="social in socials"
-                :key="social.key"
-                class="column is-6"
-              >
-                <input
-                  :id="social.key"
-                  v-model.trim="form[social.key]"
-                  class="input"
-                  type="text"
-                  :placeholder="social.label"
-                  :aria-label="social.label"
-                />
-              </div>
+            <div v-if="checkboxFields.length" class="my-5">
+              <CampaignFieldInput
+                v-for="field in checkboxFields"
+                :key="field.key"
+                v-model="answers[field.key]!"
+                :field="field"
+              />
             </div>
 
             <p v-if="submitError" class="help is-danger mb-3">
@@ -234,9 +224,15 @@
             </button>
             <p
               v-if="!requirementsMet"
-              class="help has-text-centered has-text-grey"
+              class="help has-text-centered has-text-grey mt-2"
             >
               Meet the requirements above to register.
+            </p>
+            <p
+              v-else-if="!canRegister"
+              class="help has-text-centered has-text-grey mt-2"
+            >
+              Fill in the required fields to register.
             </p>
           </form>
         </div>
@@ -255,27 +251,22 @@ import {
 } from "@nosana/solana-vue";
 import Loader from "~/components/Loader.vue";
 import StatusMark from "~/components/Common/StatusMark.vue";
+import CampaignFieldInput from "~/components/Campaign/CampaignFieldInput.vue";
 import {
+  CampaignApiError,
   GITHUB_CHECK_ID,
   apiErrorMessage,
   campaignWalletMessage,
+  isCheckboxField,
   useCampaignApi,
   useGithubConnect,
   type Campaign,
+  type CampaignAnswers,
   type CampaignCheck,
   type CampaignMe,
-  type CampaignRegisterBody,
+  type CampaignRegisterRequest,
   type CampaignWallet,
 } from "~/composables/useCampaign";
-
-type SocialKey = "telegram" | "discord" | "x" | "linkedin";
-
-const socials: { key: SocialKey; label: string }[] = [
-  { key: "telegram", label: "Telegram" },
-  { key: "discord", label: "Discord" },
-  { key: "x", label: "X" },
-  { key: "linkedin", label: "LinkedIn" },
-];
 
 const route = useRoute();
 const slug = route.params.slug as string;
@@ -307,14 +298,28 @@ const verifiedWallet = ref<CampaignWallet | null>(null);
 const verifyingWallet = ref(false);
 const walletError = ref<string | null>(null);
 
-const form = reactive<Required<Omit<CampaignRegisterBody, "wallet">>>({
-  forkUrl: "",
-  superteamEarnUsername: "",
-  telegram: "",
-  discord: "",
-  x: "",
-  linkedin: "",
-});
+const form = reactive({ forkUrl: "" });
+// Filled with an empty answer per field once the campaign loads.
+const answers = reactive<CampaignAnswers>({});
+
+// Checkboxes (terms, newsletter) go last, just above the button.
+const inputFields = computed(
+  () => campaign.value?.fields.filter((field) => !isCheckboxField(field)) ?? [],
+);
+const checkboxFields = computed(
+  () => campaign.value?.fields.filter(isCheckboxField) ?? [],
+);
+const hasForkCheck = computed(
+  () => !!campaign.value?.requireGithub && !!campaign.value.upstreamRepo,
+);
+const requiredAnswered = computed(
+  () =>
+    campaign.value?.fields.every((field) => {
+      if (!field.required) return true;
+      const answer = answers[field.key];
+      return typeof answer === "string" ? !!answer.trim() : answer === true;
+    }) ?? false,
+);
 
 const formatDate = (date: string) =>
   new Date(date).toLocaleDateString("en-US", {
@@ -360,7 +365,7 @@ const requirementsMet = computed(
 const canRegister = computed(
   () =>
     requirementsMet.value &&
-    !!form.superteamEarnUsername &&
+    requiredAnswered.value &&
     (!campaign.value?.requireWalletVerification || !!verifiedWallet.value),
 );
 const registrationTone = computed(
@@ -388,7 +393,7 @@ const isOpen = computed(
     Date.now() <= new Date(campaign.value.endsAt).getTime(),
 );
 const upstreamName = computed(
-  () => campaign.value?.upstreamRepo.split("/")[1] || "repo",
+  () => campaign.value?.upstreamRepo?.split("/")[1] || "repo",
 );
 const githubConnected = computed(
   () =>
@@ -429,14 +434,20 @@ onMounted(async () => {
     ]);
     campaign.value = campaignResult;
     me.value = meResult;
+    for (const field of campaignResult.fields) {
+      answers[field.key] = isCheckboxField(field) ? false : "";
+    }
     if (meResult.forkSuggestion) form.forkUrl = meResult.forkSuggestion;
-    if (!githubConnected.value) github.prefetch();
-  } catch (error: any) {
+    if (campaignResult.requireGithub && !githubConnected.value) {
+      github.prefetch();
+    }
+  } catch (error) {
     // Wallet sign-ins have no SuperTokens session, which the campaign API requires.
+    const status = error instanceof CampaignApiError ? error.status : undefined;
     loadError.value =
-      error?.status === 404
+      status === 404
         ? "This campaign does not exist."
-        : error?.status === 401
+        : status === 401
           ? "Campaigns need an email, Google or GitHub account. Sign out of your wallet and sign in with one of those to register."
           : apiErrorMessage(error, "Could not load this campaign.");
   } finally {
@@ -471,7 +482,10 @@ const verifyWallet = async (choice?: (typeof wallets.value)[number]) => {
     if (connectedHere) {
       if (!choice) return;
       await connectWallet(choice);
-      await until(signMessage).toBeTruthy({ timeout: 10_000, throwOnTimeout: true });
+      await until(signMessage).toBeTruthy({
+        timeout: 10_000,
+        throwOnTimeout: true,
+      });
     }
     if (!account.value || !signMessage.value) {
       throw new Error("Wallet cannot sign messages");
@@ -506,13 +520,17 @@ const submit = async () => {
   submitting.value = true;
   submitError.value = null;
   try {
-    const body: CampaignRegisterBody = {
-      forkUrl: form.forkUrl,
-      superteamEarnUsername: form.superteamEarnUsername,
+    const body: CampaignRegisterRequest = {
+      answers: Object.fromEntries(
+        Object.entries(answers)
+          .map(([key, value]) => [
+            key,
+            typeof value === "string" ? value.trim() : value,
+          ])
+          .filter(([, value]) => value !== ""),
+      ),
     };
-    for (const { key } of socials) {
-      if (form[key]) body[key] = form[key];
-    }
+    if (hasForkCheck.value) body.forkUrl = form.forkUrl;
     if (campaign.value?.requireWalletVerification && verifiedWallet.value) {
       body.wallet = verifiedWallet.value;
     }
