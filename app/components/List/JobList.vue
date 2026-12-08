@@ -165,12 +165,57 @@
   </div>
 
   <Pagination
-    v-if="totalPages > 1"
+    v-if="hasSearchQuery && totalPages > 1"
     v-model="currentPage"
     class="pagination is-centered mt-4"
     :total-page="totalPages"
     :max-page="6"
   />
+  <nav
+    v-else-if="totalPages > 1"
+    class="pagination is-centered mt-4"
+    role="navigation"
+    aria-label="pagination"
+  >
+    <ul class="pagination-list">
+      <li>
+        <button
+          class="pagination-link"
+          :disabled="page.order === 'desc' && !page.cursor"
+          @click="goTo('desc')"
+        >
+          Newest
+        </button>
+      </li>
+      <li>
+        <button
+          class="pagination-link"
+          :disabled="!previousCursors.length"
+          @click="goPrevious"
+        >
+          Previous
+        </button>
+      </li>
+      <li>
+        <button
+          class="pagination-link"
+          :disabled="!postedJobs?.nextCursor"
+          @click="goNext"
+        >
+          Next
+        </button>
+      </li>
+      <li>
+        <button
+          class="pagination-link"
+          :disabled="page.order === 'asc' && !page.cursor"
+          @click="goTo('asc')"
+        >
+          Oldest
+        </button>
+      </li>
+    </ul>
+  </nav>
 </template>
 
 <script setup lang="ts">
@@ -190,6 +235,11 @@ import JobPrice from "~/components/Job/Price.vue";
 import SecondsFormatter from "~/components/SecondsFormatter.vue";
 import { computed, type PropType } from "vue";
 import { useStatus } from "~/composables/useStatus";
+import {
+  jobsPageQuery,
+  newestJobsPage,
+  type JobsPage,
+} from "~/utils/jobPagination";
 
 const router = useRouter();
 
@@ -228,7 +278,25 @@ const props = defineProps({
 
 const emit = defineEmits(["update:total-deployments"]);
 
+// Client-side page while searching; otherwise the API cursor page below.
 const currentPage = ref(1);
+const page = ref<JobsPage>(newestJobsPage());
+// Cursors of the pages before this one, for Previous.
+const previousCursors = ref<Array<string | null>>([]);
+const goTo = (order: JobsPage["order"]) => {
+  previousCursors.value = [];
+  page.value = { order, cursor: null };
+};
+const goNext = () => {
+  previousCursors.value.push(page.value.cursor);
+  page.value = { ...page.value, cursor: postedJobs.value?.nextCursor ?? null };
+};
+const goPrevious = () => {
+  page.value = {
+    ...page.value,
+    cursor: previousCursors.value.pop() ?? null,
+  };
+};
 
 // Convert string status filter to number for backwards compatibility
 const currentState = computed(() => {
@@ -264,7 +332,7 @@ const postedJobsUrl = computed(() => {
   }
 
   // Otherwise, use pagination
-  return `${url}&limit=${props.itemsPerPage}&offset=${(currentPage.value - 1) * props.itemsPerPage}`;
+  return `${url}&limit=${props.itemsPerPage}${jobsPageQuery(page.value)}`;
 });
 
 // Fetch jobs API calls
@@ -452,6 +520,7 @@ watch(
   () => {
     // Reset to first page when filter changes
     currentPage.value = 1;
+    goTo(page.value.order);
 
     // Refresh the data
     refreshPostedJobs();
@@ -465,6 +534,7 @@ watch(
   () => {
     // Reset to first page when search changes
     currentPage.value = 1;
+    goTo(page.value.order);
 
     // Refresh the data (will fetch all jobs if searching)
     refreshPostedJobs();
@@ -472,18 +542,10 @@ watch(
   { immediate: false },
 );
 
-// Add watcher for page changes
-watch(
-  () => currentPage.value,
-  () => {
-    // Only refresh data when not searching (API pagination)
-    // When searching, we use client-side pagination so no refresh needed
-    if (!hasSearchQuery.value) {
-      refreshPostedJobs();
-    }
-  },
-  { immediate: false },
-);
+// Fetch the new API page; while searching, paging is client-side.
+watch(page, () => {
+  if (!hasSearchQuery.value) refreshPostedJobs();
+});
 
 // Add watcher for items per page changes
 watch(
@@ -491,6 +553,7 @@ watch(
   () => {
     // Reset to first page and refresh data when items per page changes
     currentPage.value = 1;
+    goTo(page.value.order);
     refreshPostedJobs();
   },
   { immediate: false },
