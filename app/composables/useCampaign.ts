@@ -3,62 +3,29 @@
  * GitHub account to a user who signed in with Google or email.
  */
 
-export interface Campaign {
-  slug: string;
-  name: string;
-  /** Plain text; blank lines separate paragraphs. */
-  description: string | null;
-  imageUrl: string | null;
-  startsAt: string;
-  endsAt: string;
-  grantAmountUsd: number;
-  upstreamRepo: string;
-  requiredStars: string[];
-  minGithubAccountAgeDays: number;
-  requireWalletVerification: boolean;
-}
+import {
+  createNosanaApi,
+  NosanaNetwork,
+  type Campaign,
+  type CampaignField,
+  type CampaignMe,
+  type CampaignRegisterRequest,
+  type CampaignRegistration,
+} from "@nosana/api";
 
-/** One line of the live checklist. The backend decides which checks exist. */
-export interface CampaignCheck {
-  id: string;
-  label: string;
-  ok: boolean;
-  /** Failing a blocking check refuses the registration; failing any other sends it to review. */
-  blocking: boolean;
-  detail?: string;
-}
+// Typed from client-manager's OpenAPI spec by the kit.
+export type {
+  Campaign,
+  CampaignAnswers,
+  CampaignCheck,
+  CampaignField,
+  CampaignMe,
+  CampaignRegisterRequest,
+  CampaignWallet,
+} from "@nosana/api";
 
-export type RegistrationStatus = "granted" | "pending" | "rejected";
-
-export interface CampaignRegistration {
-  status: RegistrationStatus;
-  grantedAmountUsd: number | null;
-  rejectReason: string | null;
-}
-
-export interface CampaignMe {
-  /** Empty once registered. */
-  checks: CampaignCheck[];
-  /** The user's fork of the upstream repo, when one exists under their GitHub login. */
-  forkSuggestion: string | null;
-  registration: CampaignRegistration | null;
-}
-
-export interface CampaignRegisterBody {
-  forkUrl: string;
-  superteamEarnUsername: string;
-  telegram?: string;
-  discord?: string;
-  x?: string;
-  linkedin?: string;
-  wallet?: CampaignWallet;
-}
-
-export interface CampaignWallet {
-  address: string;
-  message: string;
-  signature: string;
-}
+export const isCheckboxField = (field: CampaignField) =>
+  field.type === "checkbox" || field.type === "newsletter";
 
 export const GITHUB_CHECK_ID = "github";
 
@@ -66,30 +33,81 @@ export const GITHUB_CHECK_ID = "github";
 export const campaignWalletMessage = (slug: string, issuedAt: string) =>
   `Verify wallet for Nosana campaign "${slug}"\nIssued at: ${issuedAt}`;
 
-export const apiErrorMessage = (error: any, fallback: string): string =>
-  error?.data?.message || fallback;
+/** A failed campaign request, with the HTTP status and the server's message. */
+export class CampaignApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly serverMessage?: string,
+  ) {
+    super(serverMessage ?? `Campaign request failed (${status})`);
+  }
+}
 
+/** The server's message, from a campaign request or a `$fetch` one. */
+export const apiErrorMessage = (error: any, fallback: string): string =>
+  (error instanceof CampaignApiError
+    ? error.serverMessage
+    : error?.data?.message) || fallback;
+
+/** client-manager answers errors as `{ message }`. */
+const campaignError = (error: unknown, response: Response) => {
+  const message =
+    error && typeof error === "object" && "message" in error
+      ? error.message
+      : undefined;
+  return new CampaignApiError(
+    response.status,
+    typeof message === "string" ? message : undefined,
+  );
+};
+
+/**
+ * A client of its own rather than `useKit`'s: the campaign routes need the session
+ * cookie on the first request, before `useKit` may have seen the sign-in.
+ */
 export function useCampaignApi() {
-  const { apiBase } = useRuntimeConfig().public;
+  const { apiBase, network } = useRuntimeConfig().public;
+  const client = createNosanaApi(
+    network === "devnet" ? NosanaNetwork.DEVNET : NosanaNetwork.MAINNET,
+    undefined,
+    { client_manager_url: apiBase, include_credentials: true },
+  ).clients.clientManager;
 
   return {
-    getCampaign: (slug: string) =>
-      $fetch<Campaign>(`${apiBase}/campaigns/${encodeURIComponent(slug)}`),
+    async getCampaign(slug: string): Promise<Campaign> {
+      const { data, error, response } = await client.GET("/campaigns/{slug}", {
+        params: { path: { slug } },
+      });
+      if (error || !data) throw campaignError(error, response);
+      // JSON carries dates as ISO strings; the spec only types them loosely.
+      return {
+        ...data,
+        startsAt: String(data.startsAt),
+        endsAt: String(data.endsAt),
+      };
+    },
 
-    getMe: (slug: string, forkUrl?: string) =>
-      $fetch<CampaignMe>(
-        `${apiBase}/campaigns/${encodeURIComponent(slug)}/me`,
-        {
-          credentials: "include",
-          query: forkUrl ? { forkUrl } : undefined,
-        },
-      ),
+    async getMe(slug: string, forkUrl?: string): Promise<CampaignMe> {
+      const { data, error, response } = await client.GET(
+        "/campaigns/{slug}/me",
+        // An undefined `forkUrl` is left out of the query string.
+        { params: { path: { slug }, query: { forkUrl } } },
+      );
+      if (error || !data) throw campaignError(error, response);
+      return data;
+    },
 
-    register: (slug: string, body: CampaignRegisterBody) =>
-      $fetch<CampaignRegistration>(
-        `${apiBase}/campaigns/${encodeURIComponent(slug)}/register`,
-        { method: "POST", credentials: "include", body },
-      ),
+    async register(
+      slug: string,
+      body: CampaignRegisterRequest,
+    ): Promise<CampaignRegistration> {
+      const { data, error, response } = await client.POST(
+        "/campaigns/{slug}/register",
+        { params: { path: { slug } }, body },
+      );
+      if (error || !data) throw campaignError(error, response);
+      return data;
+    },
   };
 }
 
