@@ -4,15 +4,15 @@
     <section class="deploy-step">
       <header class="deploy-step-head">
         <span class="deploy-step-num" aria-hidden="true"></span>
-        <h3>{{ LIST_MARKETS ? "Choose markets" : "Choose GPUs" }}</h3>
+        <h3>Choose GPUs</h3>
         <div class="req-toolbar deploy-step-action">
           <label class="req-search">
             <DeployCategoryIcon icon="search" />
             <input
               v-model="gpuQuery"
               type="search"
-              :placeholder="LIST_MARKETS ? 'Search markets' : 'Search GPUs'"
-              :aria-label="LIST_MARKETS ? 'Search markets' : 'Search GPUs'"
+              placeholder="Search GPUs"
+              aria-label="Search GPUs"
             />
           </label>
           <DeployVramRange
@@ -48,17 +48,14 @@
           </button>
         </div>
 
-        <!-- List header: the selection count, and the bulk actions on the right -->
+        <!-- Every chosen GPU, including those the search or filter hides -->
+        <div v-if="modelValue.length" class="section-row gpu-selected">
+          <DeploySelectedGpus :names="modelValue" @remove="removeGpu" />
+        </div>
+
+        <!-- List header: the selection and what it means, and the bulk actions on the right -->
         <div v-if="listedGpus.length" class="section-row gpu-list-head">
-          <span
-            :title="
-              LIST_MARKETS
-                ? 'One market pins the deployment to it. With several, each job goes to the cheapest premium market with a free host that has one of their GPUs'
-                : 'Each job goes to the cheapest selected GPU with a host free'
-            "
-          >
-            {{ selectionLabel }}
-          </span>
+          <span>{{ selectionLabel }}</span>
           <span class="gpu-list-actions">
             <button
               v-if="!allShownSelected"
@@ -144,34 +141,15 @@
       </div>
     </section>
 
-    <!-- Step: optional host requirements, one category at a time (for now: coming soon, no controls) -->
+    <!-- Step: optional host requirements, one category at a time -->
     <section class="deploy-step">
       <header class="deploy-step-head">
         <span class="deploy-step-num" aria-hidden="true"></span>
         <h3>Add requirements</h3>
-        <span class="deploy-step-tag">
-          {{ REQUIREMENTS_COMING_SOON ? "Coming soon" : "Optional" }}
-        </span>
+        <span class="deploy-step-tag">Optional</span>
       </header>
 
-      <div v-if="REQUIREMENTS_COMING_SOON" class="req-main">
-        <div class="req-tabs">
-          <span
-            v-for="category in REQUIREMENT_CATEGORIES"
-            :key="category.id"
-            class="req-pill is-soon"
-          >
-            <DeployCategoryIcon :icon="category.icon" />
-            <span class="req-pill-label">{{ category.label }}</span>
-          </span>
-        </div>
-        <p class="deploy-step-hint req-subtitle req-soon-hint">
-          Pin down the CUDA version, RAM and CPU, location and bandwidth, and
-          free disk your workload needs.
-        </p>
-      </div>
-
-      <div v-else class="req-main">
+      <div class="req-main">
         <template v-if="requirementCategories.length">
           <div class="req-tabs" role="tablist" aria-label="Requirements">
             <button
@@ -322,7 +300,6 @@ import {
   hostsOf,
   keepSupportedRequirements,
   listingsOf,
-  LIST_MARKETS,
   useGpuListings,
   useQualifyingHosts,
   useRequirementOptions,
@@ -353,10 +330,6 @@ const emit = defineEmits<{
   /** The chosen GPUs' hosts: every one, those free now, and those busy now. */
   matching: [value: MatchingHosts | null];
 }>();
-
-// Temporary: the host requirements step shows as coming soon, with no
-// controls. Set to false to bring the controls back.
-const REQUIREMENTS_COMING_SOON = false;
 
 const PANEL_SUBTITLES: Record<RequirementCategoryId, string> = {
   compute: "Set compute related requirements for hosts.",
@@ -430,7 +403,7 @@ const gpuRows = computed<GpuRow[]>(() =>
       listing,
       subline: dim
         ? `${listing.vramGb} GB · below ${props.requiredVramGb} GB VRAM`
-        : `${listing.vramGb ? `${listing.vramGb} GB` : "VRAM not listed"} · ${listing.available} available · ${listing.working} working`,
+        : `${listing.vramGb} GB · ${listing.available} available · ${listing.working} working`,
       dim,
       selected: props.modelValue.includes(listing.name),
     };
@@ -624,13 +597,22 @@ const allShownSelected = computed(() =>
   selectableShown.value.every((name) => props.modelValue.includes(name)),
 );
 
-// "6 of 23 selected", or "23 GPUs" (or markets) with none selected.
+function removeGpu(name: string) {
+  emit(
+    "update:modelValue",
+    props.modelValue.filter((selected) => selected !== name),
+  );
+}
+
+// The selection and the rule it runs by, so choosing several is plainly allowed:
+// "23 GPUs · select one or more", "6 of 23 selected · each job runs on …".
 const selectionLabel = computed(() => {
   const shown = selectableShown.value.length;
-  const noun = LIST_MARKETS ? "market" : "GPU";
-  return props.modelValue.length
-    ? `${props.modelValue.length} of ${shown} selected`
-    : `${shown} ${noun}${shown === 1 ? "" : "s"}`;
+  const chosen = props.modelValue.length;
+  if (!chosen) return `${shown} GPU${shown === 1 ? "" : "s"} · select one or more`;
+  const count = `${chosen} of ${shown} selected`;
+  if (chosen > 1) return `${count} · each job runs on the cheapest with a host free`;
+  return shown > 1 ? `${count} · select more to run on any of them` : count;
 });
 
 // A shift-click would otherwise select the text between the two rows.
@@ -872,34 +854,11 @@ function onBox(control: SliderControl, event: Event) {
 // --- Availability: the chosen GPUs' hosts, and how many free ones a
 // deployment with every requirement could get, for the summary ---
 const selectedListings = computed(() => listingsOf(listings.value, props.modelValue));
-// The GPU models a deployment across markets asks for.
-const acrossGpus = computed(() =>
-  LIST_MARKETS
-    ? [...new Set(selectedListings.value.flatMap((row) => row.gpus ?? []))]
-    : props.modelValue,
-);
-// The markets hosts are counted in: the one market pinned, or the chosen
-// ones when they list no GPU models to post across; null for any market.
-const pinnedMarkets = computed(() =>
-  LIST_MARKETS &&
-  (selectedListings.value.length === 1 || !acrossGpus.value.length)
-    ? selectedListings.value.flatMap((row) => row.markets)
-    : null,
-);
 const {
   qualifying,
   failed: searchFailed,
   refresh: refreshQualifying,
-} = useQualifyingHosts(
-  // As the deployment will post (placementOf): one market row counts the
-  // hosts in that market meeting the specs; several, or GPU rows, count
-  // every host with one of their GPUs that meets them.
-  () =>
-    pinnedMarkets.value
-      ? props.requirements
-      : withGpus(props.requirements, acrossGpus.value),
-  () => pinnedMarkets.value,
-);
+} = useQualifyingHosts(() => withGpus(props.requirements, props.modelValue));
 const matching = computed<MatchingHosts | null>(() => {
   if (!selectedListings.value.length) return null;
   const { available, working } = hostsOf(selectedListings.value);
@@ -908,10 +867,8 @@ const matching = computed<MatchingHosts | null>(() => {
 watch(matching, (value) => emit("matching", value), { immediate: true });
 
 // One notice, shown above the GPU list: host data down, or a failed match.
-// While requirements are coming soon their options are not shown, so their
-// failure is not news.
 const notice = computed(() => {
-  if (error.value || (optionsError.value && !REQUIREMENTS_COMING_SOON)) {
+  if (error.value || optionsError.value) {
     return {
       text: "Host data is temporarily unavailable",
       retry: () => Promise.all([refresh(), refreshOptions()]),
@@ -945,21 +902,6 @@ $mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo,
 
 .req-subtitle {
   margin: 12px 18px 0;
-}
-
-// Coming soon: the category pills are shown, not clickable.
-.req-pill.is-soon {
-  cursor: default;
-  opacity: 0.6;
-
-  &:hover {
-    border-color: $border-soft;
-    color: $text-muted;
-  }
-}
-
-.req-soon-hint {
-  margin-bottom: 18px;
 }
 
 .req-pill {
@@ -1132,6 +1074,11 @@ $mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo,
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+}
+
+.gpu-selected {
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
 }
 
 // The list header: the selection count, and the bulk actions on the right.
@@ -1559,11 +1506,6 @@ html.dark-mode {
       color: #000;
       border-color: $white;
     }
-  }
-
-  .req-pill.is-soon:hover {
-    border-color: rgba($white, 0.14);
-    color: #d7e0d7;
   }
 
   .req-search,

@@ -8,7 +8,7 @@
       aria-labelledby="rq-title"
     >
       <header class="rq-head">
-        <h2 id="rq-title" class="rq-title">Change Requirements</h2>
+        <h2 id="rq-title" class="rq-title">Change GPUs & requirements</h2>
         <button
           type="button"
           class="delete"

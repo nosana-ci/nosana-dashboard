@@ -194,7 +194,7 @@
 
             <!-- Change Requirements Action: the GPUs and host requirements -->
             <a
-              v-if="!LIST_MARKETS && deployment.status !== 'ARCHIVED'"
+              v-if="deployment.status !== 'ARCHIVED'"
               class="dropdown-item"
               @click="emitAction('update-requirements')"
               :disabled="actionLoading"
@@ -217,7 +217,7 @@
                   />
                 </svg>
               </span>
-              <span>Change requirements</span>
+              <span>Change GPUs & requirements</span>
             </a>
 
             <!-- Update Schedule Action (only for scheduled deployments) -->
@@ -327,7 +327,6 @@
 <script setup lang="ts">
 import type { Deployment } from "@nosana/kit";
 import { formatTimeAgo } from "~/utils/relativeTime";
-import { LIST_MARKETS } from "~/composables/useNodeRequirements";
 
 import ChevronDownIcon from "@/assets/img/icons/chevron-down.svg?component";
 import PlayIcon from "@/assets/img/icons/play.svg?component";

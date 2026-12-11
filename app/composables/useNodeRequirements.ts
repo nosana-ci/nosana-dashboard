@@ -1,8 +1,6 @@
 import type {
-  Address,
   DeploymentRequirements,
   NosanaAvailableNodes,
-  NosanaClient,
   NosanaGpuModel,
   NosanaGpuModels,
   NosanaRequirementOption,
@@ -47,86 +45,6 @@ export type { DeploymentRequirements };
 
 /** The GPU model metric: a deployment lists the models it accepts under it. */
 export const GPU_KEY = "name";
-
-/**
- * The compute step lists markets instead of GPU models. One market chosen
- * pins the deployment to it; several post across markets on the GPU models
- * they serve (see `placementOf`). Set to false to list GPU models instead.
- */
-export const LIST_MARKETS = true;
-
-/** Where a deployment posts its jobs, as `deployments.create` takes it. */
-export type Placement =
-  | { market: string; requirements?: DeploymentRequirements }
-  | { requirements: DeploymentRequirements };
-
-/**
- * Where a deployment on the chosen rows posts, with the specs on top. One
- * market row pins that market. Several post across markets: the API takes
- * no list of markets, so the deployment asks for the GPU models the chosen
- * markets serve, and host-manager posts each job to the cheapest PREMIUM
- * market with a free host that has one. GPU rows always post across markets.
- * Throws when the rows give it nowhere to post.
- */
-export function placementOf(
-  chosen: GpuListing[],
-  requirements: Requirements,
-): Placement {
-  if (!LIST_MARKETS) {
-    return { requirements: withGpus(requirements, chosen.map((row) => row.name)) };
-  }
-  if (chosen.length === 1) {
-    const market = chosen[0]?.markets[0];
-    if (!market) throw new Error("That market has no address to deploy to");
-    return Object.keys(requirements).length
-      ? { market, requirements }
-      : { market };
-  }
-  const gpus = [...new Set(chosen.flatMap((row) => row.gpus ?? []))];
-  if (!gpus.length) {
-    throw new Error(
-      "None of the chosen markets has hosts yet. Choose one market to pin it.",
-    );
-  }
-  return { requirements: withGpus(requirements, gpus) };
-}
-
-/**
- * The market rows that serve any of the named GPU models: how a deployment
- * that posts across markets on GPU models shows in the market list.
- */
-export function marketsServing(listings: GpuListing[], gpus: string[]): string[] {
-  return listings
-    .filter((row) => row.gpus?.some((gpu) => gpus.includes(gpu)))
-    .map((row) => row.name);
-}
-
-/** A market as the dashboard API lists it, with its hourly rate. */
-interface MarketRate {
-  address: string;
-  name: string;
-  type: string;
-  usd_reward_per_hour: number;
-  /** A private market reserved for one client; public jobs cannot use it. */
-  client?: boolean;
-  /** Hardware notes on the market, e.g. `{ key: "vram", value: "24GB" }`. */
-  metadata?: Array<{ key: string; value: string }>;
-}
-
-/** "24GB" → 24, "24576 MB" → 24; null when the text names no size. */
-function parseVramGb(text: string | undefined): number | null {
-  const match = text?.match(/(\d+(?:\.\d+)?)\s*(GB|MB)?/i);
-  if (!match) return null;
-  const size = Number(match[1]);
-  return match[2]?.toUpperCase() === "MB" ? Math.round(size / 1024) : size;
-}
-
-/** The market types a deployment can be created on: every public type on devnet, premium on mainnet. */
-function deployableMarketTypes(): string[] {
-  return useRuntimeConfig().public.network === "devnet"
-    ? ["PREMIUM", "COMMUNITY"]
-    : ["PREMIUM"];
-}
 
 /** The GPUs a deployment's requirements accept; one value reads as a list of one. */
 export function gpusOf(
@@ -188,12 +106,6 @@ export interface GpuListing {
   markets: string[];
   /** Hourly USD across those markets, network fee included; null when none is priced. */
   usd: PriceRange | null;
-  /**
-   * On a market row: the GPU models its hosts have, from the catalogue,
-   * which a deployment across several markets asks for. Empty while the
-   * market has no hosts; absent on a GPU row, which is its own model.
-   */
-  gpus?: string[];
 }
 
 /** How often a mounted GPU list refreshes its host counts. */
@@ -217,7 +129,6 @@ function rangeOf(prices: number[]): PriceRange | null {
  * summary) leave it off.
  */
 export function useGpuListings({ live = false }: { live?: boolean } = {}) {
-  if (LIST_MARKETS) return useMarketListings({ live });
   const { gpus, pending, error, refresh } = useGpuModels();
   if (live) {
     // Counts kept from an earlier visit are fetched again right away.
@@ -256,152 +167,12 @@ export function useGpuListings({ live = false }: { live?: boolean } = {}) {
   };
 }
 
-/** Market address → its project access key collection; null when the market is open. */
-const marketAccessKeys = new Map<string, string | null>();
-/** `owner:collection` → whether the owner holds an access key of the collection. */
-const heldAccessKeys = new Map<string, boolean>();
-
-/**
- * The markets `owner` may post to: the open ones, and the protected ones it
- * holds an access key of. Lookups are cached for the session; a failed one
- * hides its market and is retried on the next call.
- */
-async function accessibleMarkets(
-  nosana: NosanaClient,
-  markets: string[],
-  owner: string | null,
-): Promise<Set<string>> {
-  await Promise.all(
-    markets
-      .filter((market) => !marketAccessKeys.has(market))
-      .map(async (market) => {
-        try {
-          const settings = await nosana.jobs.marketSettings(market as Address);
-          marketAccessKeys.set(market, settings?.projectAccessKey ?? null);
-        } catch (e) {
-          console.error(e);
-        }
-      }),
-  );
-  const keyOf = (collection: string) => `${owner}:${collection}`;
-  if (owner) {
-    const collections = new Set(
-      markets.map((market) => marketAccessKeys.get(market)).filter((key) => !!key) as string[],
-    );
-    await Promise.all(
-      [...collections]
-        .filter((collection) => !heldAccessKeys.has(keyOf(collection)))
-        .map(async (collection) => {
-          try {
-            const nft = await nosana.solana.getNftFromCollection(
-              owner as Address,
-              collection as Address,
-            );
-            heldAccessKeys.set(keyOf(collection), Boolean(nft));
-          } catch (e) {
-            console.error(e);
-          }
-        }),
-    );
-  }
-  return new Set(
-    markets.filter((market) => {
-      const collection = marketAccessKeys.get(market);
-      if (collection === null) return true;
-      return !!owner && !!collection && heldAccessKeys.get(keyOf(collection)) === true;
-    }),
-  );
-}
-
-/**
- * The markets a deployment can be created on, as GPU listings: one row per
- * public market of the deployable types the deployer may post to, named as
- * the market is, with the market's own address, its hourly rate, VRAM from
- * its metadata (0 when it has none), live host counts from host-manager's
- * queue and the running-job counts, and the GPU models the catalogue lists
- * in it. `live` as on `useGpuListings`.
- */
-function useMarketListings({ live = false }: { live?: boolean } = {}) {
-  const config = useRuntimeConfig();
-  const { nosana } = useKit();
-  const { isAuthenticated, userData } = useSuperTokens();
-  const { sharedVaultAddress } = useSharedVault();
-  // Who a deployment posts as on-chain: the generated address with a credit
-  // login, else the wallet's shared vault, which signs its jobs.
-  const deployer = computed(() =>
-    isAuthenticated.value
-      ? (userData.value?.generatedAddress ?? null)
-      : sharedVaultAddress.value,
-  );
-  const types = deployableMarketTypes();
-  const { data, pending, error, refresh } = useAsyncData<GpuListing[]>(
-    "market-listings",
-    async () => {
-      const baseURL = config.public.apiBase as string;
-      const [markets, queued, running, catalogue] = await Promise.all([
-        $fetch<MarketRate[]>("/markets", { baseURL }),
-        nosana.value.api.reservations.findAvailable({ requirements: {} }),
-        $fetch<Record<string, { running?: number }>>("/jobs/running", {
-          baseURL,
-        }),
-        nosana.value.api.reservations.listGpus(),
-      ]);
-      const available: Record<string, number> = {};
-      for (const node of queued.nodes) {
-        available[node.market] = (available[node.market] ?? 0) + 1;
-      }
-      const gpusIn: Record<string, Set<string>> = {};
-      for (const gpu of catalogue.gpus) {
-        for (const market of gpu.markets) {
-          (gpusIn[market] ??= new Set()).add(gpu.name);
-        }
-      }
-      const deployable = markets.filter(
-        (market) => !market.client && types.includes(market.type),
-      );
-      const accessible = await accessibleMarkets(
-        nosana.value,
-        deployable.map((market) => market.address),
-        deployer.value,
-      );
-      return deployable
-        .filter((market) => accessible.has(market.address))
-        .map((market) => {
-          const usd = market.usd_reward_per_hour;
-          return {
-            name: market.name,
-            vramGb:
-              parseVramGb(
-                market.metadata?.find((entry) => entry.key === "vram")?.value,
-              ) ?? 0,
-            available: available[market.address] ?? 0,
-            working: running[market.address]?.running ?? 0,
-            markets: [market.address],
-            usd: usd > 0 ? { min: withNetworkFee(usd), max: withNetworkFee(usd) } : null,
-            gpus: [...(gpusIn[market.address] ?? [])],
-          };
-        });
-    },
-    { default: () => [], dedupe: "defer" },
-  );
-  watch(deployer, () => refresh({ dedupe: "cancel" }));
-  if (live) {
-    if (data.value?.length) void refresh();
-    const visibility = useDocumentVisibility();
-    useIntervalFn(() => {
-      if (visibility.value === "visible") void refresh();
-    }, HOST_COUNT_REFRESH_MS);
-  }
-
-  return { listings: computed(() => data.value ?? []), pending, error, refresh };
-}
-
-/** Whether a GPU meets the job's VRAM; a listing with no VRAM known (0) always does. */
+/** Whether a GPU meets the job's VRAM. */
 export function gpuFitsVram(
   listing: GpuListing,
   requiredGb: number | null,
 ): boolean {
-  return !requiredGb || !listing.vramGb || listing.vramGb >= requiredGb;
+  return !requiredGb || listing.vramGb >= requiredGb;
 }
 
 /** Hosts free now and hosts busy, summed over some GPUs. */
@@ -618,8 +389,6 @@ export interface MatchingHosts {
  */
 export function useQualifyingHosts(
   requirements: MaybeRefOrGetter<DeploymentRequirements>,
-  /** When given, only hosts queued on these markets count. */
-  markets: MaybeRefOrGetter<string[] | null> = null,
 ) {
   const { nosana } = useKit();
   const qualifying = ref<number | null>(null);
@@ -639,10 +408,7 @@ export function useQualifyingHosts(
         requirements: current,
       });
       if (!searches.isCurrent(id)) return;
-      const within = toValue(markets);
-      qualifying.value = within
-        ? result.nodes.filter((node) => within.includes(node.market)).length
-        : result.total;
+      qualifying.value = result.total;
       failed.value = false;
     } catch (e) {
       console.error("Error finding available nodes:", e);
@@ -654,9 +420,7 @@ export function useQualifyingHosts(
 
   // A string key: the catalogue refresh rebuilds equal inputs as new objects,
   // which must not trigger a lookup.
-  const inputs = computed(() =>
-    JSON.stringify([toValue(requirements), toValue(markets)]),
-  );
+  const inputs = computed(() => JSON.stringify(toValue(requirements)));
   watchDebounced(inputs, search, { debounce: 300, immediate: true });
 
   return { qualifying, failed, refresh: search };

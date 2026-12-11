@@ -3,9 +3,19 @@
     <h2 class="title is-5 mb-3">Deployment details</h2>
     <div class="dep-card details">
       <div class="stat-band" :class="{ 'has-vault': hasVault }">
-        <!-- Runs on: a pinned market, the GPUs, or any GPU -->
+        <!-- Runs on: a pinned market, the GPUs, or any GPU; changed in place -->
         <div class="stat">
-          <span class="k">Runs on</span>
+          <span class="k">
+            Runs on
+            <button
+              v-if="canChangeRequirements"
+              type="button"
+              class="stat-change"
+              @click="emit('change-requirements')"
+            >
+              Change
+            </button>
+          </span>
           <CommonHoverTip
             class="v sm"
             :text="runsOn.title"
@@ -66,6 +76,13 @@ const props = defineProps<{
   hasVault: boolean;
   deploymentVault: any;
   deploymentSchedule: string | null;
+  /** Whether its GPUs and requirements can be changed (not archived). */
+  canChangeRequirements: boolean;
+}>();
+
+const emit = defineEmits<{
+  /** Open the GPUs and requirements drawer. */
+  "change-requirements": [];
 }>();
 
 const formatStrategy = (strategy: string | undefined | null): string => {
@@ -159,9 +176,30 @@ html.dark-mode .stat + .stat::before {
 }
 
 .k {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   font-size: 12px;
   color: $text-muted;
   margin-bottom: 7px;
+}
+
+.stat-change {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: $secondary-text;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+html.dark-mode .stat-change {
+  color: $secondary;
 }
 
 .v {
