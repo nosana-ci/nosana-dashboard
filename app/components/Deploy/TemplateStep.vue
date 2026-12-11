@@ -230,11 +230,11 @@
             </dd>
           </div>
           <div>
-            <dt>{{ LIST_MARKETS ? "Markets" : "GPU" }}</dt>
+            <dt>{{ gpus.length > 1 ? "GPUs" : "GPU" }}</dt>
             <dd>
               <template v-if="gpus.length">
                 <b :title="gpuFullNames">{{ gpuNames }}</b>
-                <span v-if="gpuVram" class="summary-nowrap">· {{ gpuVram }}</span>
+                <span class="summary-nowrap">· {{ gpuVram }}</span>
               </template>
               <template v-else>{{ runsOn }}</template>
               <span v-if="template && changes.gpu" class="summary-changed"
@@ -344,7 +344,6 @@ import {
   gpuFitsVram,
   hostsOf,
   priceOfGpus,
-  LIST_MARKETS,
   shortGpuName,
   type GpuListing,
 } from "~/composables/useNodeRequirements";
@@ -443,13 +442,12 @@ useIntersectionObserver(
 const gpuNames = computed(() =>
   props.gpus.length === 1
     ? shortGpuName(props.gpus[0]?.name ?? "")
-    : `${props.gpus.length} ${LIST_MARKETS ? "markets" : "GPUs"}`,
+    : `${props.gpus.length} GPUs`,
 );
 const gpuFullNames = computed(() => props.gpus.map((gpu) => gpu.name).join("\n"));
-// "24 GB", or "24–80 GB" over several GPUs; "" when none lists its VRAM.
+// "24 GB", or "24–80 GB" over several GPUs.
 const gpuVram = computed(() => {
-  const sizes = props.gpus.map((gpu) => gpu.vramGb).filter(Boolean);
-  if (!sizes.length) return "";
+  const sizes = props.gpus.map((gpu) => gpu.vramGb);
   return formatVramRange(Math.min(...sizes), Math.max(...sizes));
 });
 // The chosen GPUs' hosts together.

@@ -55,6 +55,8 @@
                 :hasVault="hasVault && isWalletMode"
                 :deploymentVault="deploymentVault"
                 :deploymentSchedule="deploymentSchedule"
+                :canChangeRequirements="deployment.status !== 'ARCHIVED'"
+                @change-requirements="switchAction('update-requirements')"
               />
 
               <div class="overview-cols">

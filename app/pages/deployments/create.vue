@@ -156,15 +156,13 @@ import {
   gpuFitsVram,
   gpusInMarket,
   gpusOf,
-  LIST_MARKETS,
-  marketsServing,
-  placementOf,
   keepCategorizedRequirements,
   listingsOf,
   listRequirementChips,
   priceOfGpus,
   recommendGpu,
   useGpuListings,
+  withGpus,
   type MatchingHosts,
   type Requirements,
 } from "~/composables/useNodeRequirements";
@@ -519,11 +517,8 @@ watch(
     if (!gpuListings.value.length) return;
     // A clone's GPUs count as chosen: applied once the catalogue resolves,
     // then forgotten so a reset goes to the recommendation.
-    // Market rows: a clone across markets gets the markets serving its GPUs.
-    const named = clonedGpus.value ?? [];
     const cloned = [
-      ...named,
-      ...(LIST_MARKETS ? marketsServing(gpuListings.value, named) : []),
+      ...(clonedGpus.value ?? []),
       ...(clonedMarketAddress.value
         ? gpusInMarket(gpuListings.value, clonedMarketAddress.value)
         : []),
@@ -796,13 +791,8 @@ const createDeployment = async () => {
     if (!selectedGpus.value.length) {
       throw new Error("Please select a GPU");
     }
-    // One market pins it; several (or GPUs) post across markets: host-manager
-    // posts each job to the cheapest premium market with a host that has one
-    // of the GPUs and meets the requirements.
-    const placement = placementOf(
-      selectedGpuListings.value,
-      advancedRequirements.value,
-    );
+    // No market: host-manager posts each job to the cheapest premium market
+    // with a host that has one of the GPUs and meets the requirements.
     const deployment = (await nosana.value.api.deployments.create({
       name: deploymentName.value.trim(),
       replicas: replicas.value,
@@ -811,7 +801,7 @@ const createDeployment = async () => {
       ...(strategy.value === DeploymentStrategy.SCHEDULED
         ? { schedule: schedule.value }
         : {}),
-      ...placement,
+      requirements: withGpus(advancedRequirements.value, selectedGpus.value),
       // Start immediately server-side instead of a separate start() call.
       autostart: true,
       ssh_public_keys: sshPublicKeys.value,
