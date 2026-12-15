@@ -51,6 +51,7 @@
       :required-vram-gb="requiredVramGb"
       :gpus="selectedGpuListings"
       :requirements="requirementChips"
+      :storage="storageChips"
       :qualifying="advancedMatching?.qualifying ?? null"
       :runs="runsSummary"
       :changes="setupChanges"
@@ -82,17 +83,21 @@
             selectedTemplate ? (recommendedGpu?.name ?? null) : null
           "
           :required-vram-gb="requiredVramGb"
+          collapsible-requirements
           @matching="advancedMatching = $event"
         />
       </template>
       <template #settings>
         <DeploySettingsStep
+          :job-definition="jobDefinition"
           v-model:replicas="replicas"
           v-model:timeout="timeout"
           v-model:strategy="strategy"
           v-model:schedule="schedule"
           v-model:ssh-public-keys="sshPublicKeys"
           :hide-simple-extend="isSpareCapacityOnly"
+          @update:job-definition="setStorageJobDefinition"
+          @storage-error="storageError = $event"
           @ssh-error="sshError = $event"
         />
       </template>
@@ -134,6 +139,12 @@ import {
   type TemplateVariant,
 } from "~/composables/useTemplates";
 import { proposalTemplate, type DeployProposal } from "~/utils/deployProposal";
+import {
+  extractDeployVolumes,
+  hasS3Volumes,
+  reapplyDeployVolumes,
+  summarizeStorageChips,
+} from "~/utils/deployVolumes";
 import {
   loadQuickStartTemplate,
   parseQuickStartQuery,
@@ -494,6 +505,8 @@ const jobBlocker = computed(() => {
 const sshPublicKeys = ref<string[]>([]);
 // Set by the SSH form while it cannot be used yet (e.g. private key not downloaded).
 const sshError = ref("");
+// Set by the storage form while a configured volume is incomplete or invalid.
+const storageError = ref("");
 
 // One click: with nothing chosen yet the GPU defaults to the recommended one
 // (a clone keeps its own GPUs), and a default that stops fitting the
@@ -713,6 +726,7 @@ const canCreateDeployment = computed(() => {
     selectedGpus.value.length > 0 &&
     jobDefinition.value !== null &&
     !jobBlocker.value &&
+    !storageError.value &&
     deploymentName.value.trim() !== "" &&
     replicas.value > 0 &&
     timeout.value > 0 &&
@@ -777,6 +791,10 @@ const createDeployment = async () => {
     toast.error(sshError.value);
     return;
   }
+  if (storageError.value) {
+    toast.error(storageError.value);
+    return;
+  }
 
   loading.value = true;
   isCreatingDeployment.value = true;
@@ -804,6 +822,8 @@ const createDeployment = async () => {
       requirements: withGpus(advancedRequirements.value, selectedGpus.value),
       // Start immediately server-side instead of a separate start() call.
       autostart: true,
+      // S3 volumes carry IAM credentials; private delivery avoids pinning them to IPFS.
+      ...(hasS3Volumes(jobDefinition.value) ? { confidential: true } : {}),
       ssh_public_keys: sshPublicKeys.value,
       job_definition: jobDefinition.value,
       // The client is a signer-or-API-key union; here it always has a signer.
@@ -968,6 +988,8 @@ const deployAction = computed(() => {
   if (isBanned.value) return { label: "Deploy now", disabled: true, run: idle };
   if (jobBlocker.value)
     return { label: jobBlocker.value, disabled: true, run: idle };
+  if (storageError.value)
+    return { label: storageError.value, disabled: true, run: idle };
   if (!selectedGpus.value.length)
     return {
       label: gpuListings.value.length ? "Choose a GPU" : "Finding a GPU…",
@@ -1017,6 +1039,7 @@ const resetToRecommended = () => {
 const requirementChips = computed(() =>
   listRequirementChips(advancedRequirements.value),
 );
+const storageChips = computed(() => summarizeStorageChips(jobDefinition.value));
 const isShort = computed(
   () =>
     selectedGpus.value.length > 0 &&
@@ -1296,16 +1319,26 @@ const selectTemplateFromModal = (template: Template) =>
 // A variant picked in the header: the selected template holds the parent
 // spread with the first variant flattened in, so rebuild from the parent.
 const selectVariant = async (variant: TemplateVariant) => {
+  const existingVolumes = extractDeployVolumes(jobDefinition.value);
   // A quick start's variant: another size or runtime of the same model.
   const quick =
     selectedTemplate.value &&
     (await quickStartWithVariant(selectedTemplate.value, variant));
-  if (quick) return applyQuickStart(quick);
-  const parent = (groupedTemplates.value || []).find((t: Template) =>
-    t.variants?.some((candidate) => candidate.id === variant.id),
-  );
-  if (!parent) return;
-  applyTemplate(withVariant(parent, variant));
+  if (quick) {
+    await applyQuickStart(quick);
+  } else {
+    const parent = (groupedTemplates.value || []).find((t: Template) =>
+      t.variants?.some((candidate) => candidate.id === variant.id),
+    );
+    if (!parent) return;
+    await applyTemplate(withVariant(parent, variant));
+  }
+  if (existingVolumes.length && jobDefinition.value) {
+    await nextTick();
+    setStorageJobDefinition(
+      reapplyDeployVolumes(jobDefinition.value, existingVolumes),
+    );
+  }
 };
 
 // Bring your own image: its page, with an empty definition to fill in.
@@ -1356,6 +1389,14 @@ const deployProposal = async (proposal: DeployProposal) => {
 // while JSON is invalid, which it never does itself.
 const setJobDefinition = (value: JobDefinition | string | null) => {
   if (typeof value !== "string") jobDefinition.value = value;
+};
+// Storage changes update the job definition without dropping the selected template.
+const setStorageJobDefinition = (value: JobDefinition) => {
+  isUpdatingFromJobDef.value = true;
+  jobDefinition.value = value;
+  nextTick(() => {
+    isUpdatingFromJobDef.value = false;
+  });
 };
 
 // Clone an existing deployment: pull its configuration into this form so it

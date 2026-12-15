@@ -1,10 +1,10 @@
 <template>
-  <div class="req-steps">
+  <div class="req-steps" :class="{ 'is-unified': collapsibleRequirements }">
     <!-- Step: the GPUs the deployment may run on; each job goes to the cheapest with a host free -->
     <section class="deploy-step">
       <header class="deploy-step-head">
         <span class="deploy-step-num" aria-hidden="true"></span>
-        <h3>Choose GPUs</h3>
+        <h3>{{ collapsibleRequirements ? "Compute" : "Choose GPUs" }}</h3>
         <div class="req-toolbar deploy-step-action">
           <label class="req-search">
             <DeployCategoryIcon icon="search" />
@@ -48,17 +48,19 @@
           </button>
         </div>
 
-        <!-- Every chosen GPU, including those the search or filter hides -->
-        <div v-if="modelValue.length" class="section-row gpu-selected">
-          <DeploySelectedGpus :names="modelValue" @remove="removeGpu" />
-        </div>
-
-        <!-- List header: the selection and what it means, and the bulk actions on the right -->
-        <div v-if="listedGpus.length" class="section-row gpu-list-head">
-          <span>{{ selectionLabel }}</span>
+        <!-- Selected GPUs and Select all / Clear on one line -->
+        <div
+          v-if="modelValue.length || (listedGpus.length && !allShownSelected)"
+          class="section-row gpu-list-head gpu-selected"
+        >
+          <DeploySelectedGpus
+            v-if="modelValue.length"
+            :names="modelValue"
+            @remove="removeGpu"
+          />
           <span class="gpu-list-actions">
             <button
-              v-if="!allShownSelected"
+              v-if="listedGpus.length && !allShownSelected"
               type="button"
               class="req-link"
               @click="selectAllShown"
@@ -87,8 +89,15 @@
           }}
         </p>
 
-        <!-- The rows scroll inside the card; the header above stays put -->
-        <div v-if="listedGpus.length" class="gpu-list">
+        <!-- Hardware card grid on the redesigned deploy page, compact list in the drawer -->
+        <DeployGpuCardGrid
+          v-if="listedGpus.length && collapsibleRequirements"
+          :rows="listedGpus"
+          :recommended-gpu="recommendedGpu"
+          @toggle="onGpuChange"
+          @range="selectRange"
+        />
+        <div v-else-if="listedGpus.length" class="gpu-list">
           <label
             v-for="row in listedGpus"
             :key="row.listing.name"
@@ -141,15 +150,50 @@
       </div>
     </section>
 
-    <!-- Step: optional host requirements, one category at a time -->
-    <section class="deploy-step">
-      <header class="deploy-step-head">
+    <!-- Optional host filters: fused under Compute on deploy, or a numbered step in the drawer -->
+    <section :class="collapsibleRequirements ? 'req-fold' : 'deploy-step'">
+      <header v-if="!collapsibleRequirements" class="deploy-step-head">
         <span class="deploy-step-num" aria-hidden="true"></span>
         <h3>Add requirements</h3>
         <span class="deploy-step-tag">Optional</span>
       </header>
 
       <div class="req-main">
+        <button
+          v-if="collapsibleRequirements"
+          type="button"
+          class="section-row req-fold-toggle"
+          :aria-expanded="requirementsOpen"
+          @click="requirementsOpen = !requirementsOpen"
+        >
+          <span class="req-fold-title">
+            <DeployCategoryIcon icon="compute" class="req-fold-icon" />
+            <strong>Add system requirements</strong>
+            <span v-if="totalRequirementCount" class="req-badge">
+              {{ totalRequirementCount }}
+            </span>
+          </span>
+          <span class="req-fold-summary">
+            {{
+              totalRequirementCount
+                ? `${totalRequirementCount} requirement${totalRequirementCount === 1 ? "" : "s"} set`
+                : "Optional · CPU, RAM, disk, network or region"
+            }}
+          </span>
+          <span class="req-fold-action">
+            {{ requirementsOpen ? "Hide" : "Configure" }}
+            <svg
+              class="req-fold-chev"
+              :class="{ 'is-open': requirementsOpen }"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </span>
+        </button>
+
+        <template v-if="!collapsibleRequirements || requirementsOpen">
         <template v-if="requirementCategories.length">
           <div class="req-tabs" role="tablist" aria-label="Requirements">
             <button
@@ -283,6 +327,7 @@
             </div>
           </div>
         </div>
+        </template>
       </div>
     </section>
   </div>
@@ -321,9 +366,15 @@ interface Props {
   requiredVramGb: number | null;
   /** The GPU the page defaults to, labelled and listed first. */
   recommendedGpu?: string | null;
+  /** Collapse host requirements into a compact bar below the GPU list. */
+  collapsibleRequirements?: boolean;
 }
 
 const props = defineProps<Props>();
+const requirementsOpen = ref(Object.keys(props.requirements).length > 0);
+const totalRequirementCount = computed(
+  () => Object.keys(props.requirements).length,
+);
 const emit = defineEmits<{
   "update:modelValue": [value: string[]];
   "update:requirements": [value: Requirements];
@@ -552,16 +603,19 @@ function onGpuChange(row: GpuRow) {
   rangeAnchor.value = name;
 }
 
-// Shift-click: every listed GPU from the last one clicked to this one goes the
-// way this one would (selected, or cleared), skipping those below the
-// workload's VRAM. Without an anchor in the list it is a plain click.
+// Shift-click: every listed GPU from the last one clicked (or pre-selected) to
+// this one goes the way this one would, skipping those below the workload's VRAM.
 function selectRange(row: GpuRow, event: MouseEvent) {
   // The click the label forwards to its checkbox arrives here too.
   if (!event.shiftKey || event.target instanceof HTMLInputElement) return;
   const rows = listedGpus.value;
-  const from = rows.findIndex((entry) => entry.listing.name === rangeAnchor.value);
+  const anchor = rangeAnchor.value ?? props.modelValue[props.modelValue.length - 1];
+  const from = rows.findIndex((entry) => entry.listing.name === anchor);
   const to = rows.findIndex((entry) => entry.listing.name === row.listing.name);
-  if (from < 0 || to < 0) return;
+  if (from < 0 || to < 0) {
+    if (props.collapsibleRequirements) onGpuChange(row);
+    return;
+  }
 
   event.preventDefault();
   const range = rows
@@ -603,17 +657,6 @@ function removeGpu(name: string) {
     props.modelValue.filter((selected) => selected !== name),
   );
 }
-
-// The selection and the rule it runs by, so choosing several is plainly allowed:
-// "23 GPUs · select one or more", "6 of 23 selected · each job runs on …".
-const selectionLabel = computed(() => {
-  const shown = selectableShown.value.length;
-  const chosen = props.modelValue.length;
-  if (!chosen) return `${shown} GPU${shown === 1 ? "" : "s"} · select one or more`;
-  const count = `${chosen} of ${shown} selected`;
-  if (chosen > 1) return `${count} · each job runs on the cheapest with a host free`;
-  return shown > 1 ? `${count} · select more to run on any of them` : count;
-});
 
 // A shift-click would otherwise select the text between the two rows.
 function keepTextUnselected(event: MouseEvent) {
@@ -1079,9 +1122,10 @@ $mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo,
 .gpu-selected {
   padding-top: 0.75rem;
   padding-bottom: 0.75rem;
+  gap: 12px;
 }
 
-// The list header: the selection count, and the bulk actions on the right.
+// The list header: selected GPU tags on the left, bulk actions on the right.
 .gpu-list-head {
   padding-top: 0.75rem;
   padding-bottom: 0.75rem;
@@ -1092,6 +1136,7 @@ $mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo,
 
 // "Select all · Clear": spaced, with a dot between them when both show.
 .gpu-list-actions {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -1536,6 +1581,116 @@ html.dark-mode {
   .range-slider {
     background: #3a3a3a;
     --req-thumb: #242526;
+  }
+
+  .req-fold-title strong {
+    color: $white;
+  }
+
+  .req-fold-summary {
+    color: #8a948a;
+  }
+
+  .req-fold-toggle:hover {
+    background: rgba($white, 0.03);
+  }
+
+  .req-fold-action {
+    color: $secondary;
+  }
+
+  .req-steps.is-unified .req-fold .req-main {
+    background: rgba($white, 0.02);
+  }
+}
+
+/* Fuses the collapsible host-filters bar seamlessly onto the foot of the GPU card. */
+.req-steps.is-unified {
+  gap: 0;
+
+  .deploy-step .req-main {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .req-fold .req-main {
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    box-shadow: none;
+    background: $surface-sunken;
+  }
+}
+
+.req-fold-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: $surface-hover;
+  }
+}
+
+.req-fold-icon {
+  width: 15px;
+  height: 15px;
+  color: $text-muted;
+}
+
+.req-fold-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+
+  strong {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: $text;
+  }
+}
+
+.req-fold-summary {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: $text-muted;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.req-fold-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: $secondary-text;
+}
+
+.req-fold-chev {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.18s ease;
+
+  &.is-open {
+    transform: rotate(180deg);
   }
 }
 </style>

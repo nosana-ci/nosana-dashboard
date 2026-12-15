@@ -127,6 +127,15 @@
       </p>
 
       <h3 class="settings-heading">
+        Persistent storage <span class="settings-heading-note">(optional)</span>
+      </h3>
+      <DeployStorageStep
+        :job-definition="jobDefinition"
+        @update:job-definition="emit('update:jobDefinition', $event)"
+        @storage-error="emit('storage-error', $event)"
+      />
+
+      <h3 class="settings-heading">
         SSH access <span class="settings-heading-note">(optional)</span>
       </h3>
       <DeploySSHAccessConfiguration
@@ -139,6 +148,7 @@
 </template>
 
 <script setup lang="ts">
+import type { JobDefinition } from "@nosana/kit";
 import {
   MAX_TIMEOUT_HOURS,
   MIN_TIMEOUT_HOURS,
@@ -147,6 +157,7 @@ import {
 import { parseCronExpression } from "~/utils/parseCronExpression";
 
 const props = defineProps<{
+  jobDefinition: JobDefinition | null;
   replicas: number;
   /** Hours. */
   timeout: number;
@@ -157,12 +168,14 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  "update:jobDefinition": [JobDefinition];
   "update:replicas": [number];
   /** Hours. */
   "update:timeout": [number];
   "update:strategy": [string];
   "update:schedule": [string];
   "update:sshPublicKeys": [string[]];
+  "storage-error": [string];
   "ssh-error": [string];
 }>();
 
