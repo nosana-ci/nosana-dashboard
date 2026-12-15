@@ -19,10 +19,18 @@
           <strong>{{ shortName(row.listing.name) }}</strong>
           <small>{{ row.listing.vramGb }} GB VRAM</small>
         </span>
-        <span class="gpu-card-check" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path d="m5 12 5 5L20 7" />
-          </svg>
+        <span class="gpu-card-corner">
+          <span
+            v-if="row.listing.name === recommendedGpu"
+            class="gpu-card-rec"
+          >
+            Recommended
+          </span>
+          <span class="gpu-card-check" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="m5 12 5 5L20 7" />
+            </svg>
+          </span>
         </span>
       </div>
 
@@ -45,13 +53,6 @@
           <template v-else>—</template>
         </span>
       </div>
-
-      <span
-        v-if="row.listing.name === recommendedGpu"
-        class="gpu-card-rec"
-      >
-        Recommended
-      </span>
     </button>
   </div>
 </template>
@@ -110,8 +111,8 @@ const onClick = (row: GpuGridRow, event: MouseEvent) => {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 13px 14px;
+  gap: 16px;
+  padding: 14px;
   border-radius: 12px;
   border: 1px solid $border-soft;
   background: $white;
@@ -169,7 +170,7 @@ const onClick = (row: GpuGridRow, event: MouseEvent) => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 4px;
 
   strong {
     font-family: $title-family;
@@ -185,7 +186,16 @@ const onClick = (row: GpuGridRow, event: MouseEvent) => {
     font-family: $family-monospace;
     font-size: 0.72rem;
     color: $text-muted;
+    white-space: nowrap;
   }
+}
+
+.gpu-card-corner {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .gpu-card-check {
@@ -256,13 +266,15 @@ const onClick = (row: GpuGridRow, event: MouseEvent) => {
 }
 
 .gpu-card-rec {
-  align-self: flex-start;
-  padding: 1px 8px;
+  flex: none;
+  padding: 1px 6px;
   border-radius: 999px;
   background: rgba($secondary, 0.14);
   color: $secondary-text;
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
 }
 
 html.dark-mode {
