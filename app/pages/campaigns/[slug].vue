@@ -116,7 +116,8 @@
 
           <form :class="{ 'mt-6': me.checks.length }" @submit.prevent="submit">
             <h2 class="title is-5">
-              {{ me.checks.length ? "2. Your details" : "Your details" }}
+              {{ me.checks.length ? "2. " : ""
+              }}{{ campaign.formTitle ?? "Your details" }}
             </h2>
 
             <div v-if="hasForkCheck" class="field">
@@ -148,7 +149,9 @@
             </div>
 
             <div v-if="campaign.requireWalletVerification" class="field mb-5">
-              <label class="label">Solana wallet</label>
+              <label class="label">{{
+                campaign.walletLabel ?? "Solana wallet"
+              }}</label>
               <div v-if="verifiedWallet" class="is-flex is-align-items-center">
                 <StatusMark tone="ok" :size="16" class="mr-2" />
                 <span>{{ shortAddress(verifiedWallet.address) }}</span>
@@ -161,8 +164,10 @@
               </div>
               <template v-else>
                 <p class="help mt-0 mb-2">
-                  Connect a wallet and sign a message to prove you own it. This
-                  does not sign you in with it.
+                  {{
+                    campaign.walletHelpText ??
+                    "Connect a wallet and sign a message to prove you own it. This does not sign you in with it."
+                  }}
                 </p>
                 <div class="buttons">
                   <button
