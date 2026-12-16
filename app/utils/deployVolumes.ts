@@ -1,27 +1,11 @@
-import type { JobDefinition } from "@nosana/kit";
+import type {
+  JobDefinition,
+  S3VolumeDefinition,
+  Volume,
+  VolumeDefinition,
+  VolumeDefinitions,
+} from "@nosana/kit";
 
-/**
- * Volume definitions matching the approved `@nosana/types` schema
- * (`feat/shared-volumes` and `feat/s3-volumes`).
- */
-export interface S3VolumeAuth {
-  REGION: string;
-  ACCESS_KEY_ID: string;
-  SECRET_ACCESS_KEY: string;
-}
-export interface LocalVolumeDefinition { type: "local"; }
-export interface S3VolumeWithBucket {
-  type: "s3";
-  bucket: string;
-  url?: string;
-  IAM: S3VolumeAuth;
-}
-export interface S3VolumeWithUri { type: "s3"; url: string; IAM: S3VolumeAuth; }
-export type S3VolumeDefinition = S3VolumeWithBucket | S3VolumeWithUri;
-export type VolumeDefinition = LocalVolumeDefinition | S3VolumeDefinition;
-export type VolumeDefinitions = Record<string, VolumeDefinition>;
-export interface VolumeMountEntry { name: string; dest: string; readonly?: boolean; }
-export type JobDefinitionWithVolumes = JobDefinition & { volumes?: VolumeDefinitions; };
 export type VolumeKind = "s3" | "local";
 export type S3Provider = "aws" | "r2" | "custom";
 export interface VolumeMount { opId: string; dest: string; readonly: boolean; }
@@ -64,7 +48,7 @@ const emptyS3Form = (): S3VolumeForm => ({
 export function listContainerOps(
   definition: JobDefinition | null | undefined,
 ): ContainerOpRef[] {
-  const ops = (definition?.ops ?? []) as RawOp[];
+  const ops = (definition?.ops ?? []) as unknown as RawOp[];
   return ops
     .filter((op) => op?.type === "container/run")
     .map((op) => ({
@@ -77,8 +61,7 @@ export function listContainerOps(
 export function hasS3Volumes(
   definition: JobDefinition | null | undefined,
 ): boolean {
-  const volumes = (definition as JobDefinitionWithVolumes | null | undefined)
-    ?.volumes;
+  const volumes = definition?.volumes;
   if (!volumes || typeof volumes !== "object") return false;
   return Object.values(volumes).some((entry) => entry?.type === "s3");
 }
@@ -108,7 +91,7 @@ function appendOpMounts(
 ): void {
   if (op?.type !== "container/run" || !Array.isArray(op.args?.volumes)) return;
   const opId = asString(op.id);
-  for (const mount of op.args.volumes as VolumeMountEntry[]) {
+  for (const mount of op.args.volumes as Volume[]) {
     if (!mount || typeof mount.name !== "string") continue;
     const list = byName.get(mount.name) ?? [];
     list.push({
@@ -124,7 +107,7 @@ function collectMountsByVolume(
   definition: JobDefinition | null | undefined,
 ): Map<string, VolumeMount[]> {
   const byName = new Map<string, VolumeMount[]>();
-  for (const op of (definition?.ops ?? []) as RawOp[]) {
+  for (const op of (definition?.ops ?? []) as unknown as RawOp[]) {
     appendOpMounts(op, byName);
   }
   return byName;
@@ -135,10 +118,7 @@ export function extractDeployVolumes(
   definition: JobDefinition | null | undefined,
 ): DeployVolume[] {
   if (!definition) return [];
-  const topVolumes =
-    ((definition as JobDefinitionWithVolumes).volumes as
-      | Record<string, VolumeDefinition>
-      | undefined) ?? {};
+  const topVolumes: VolumeDefinitions = definition.volumes ?? {};
   const mountsByName = collectMountsByVolume(definition);
   const orderedNames = new Set<string>([
     ...Object.keys(topVolumes),
@@ -176,10 +156,10 @@ function serializeVolumeDefinition(volume: DeployVolume): VolumeDefinition {
 
 function indexVolumesAndMounts(volumes: DeployVolume[]): {
   topVolumes: VolumeDefinitions;
-  mountsByOp: Map<string, VolumeMountEntry[]>;
+  mountsByOp: Map<string, Volume[]>;
 } {
   const topVolumes: VolumeDefinitions = {};
-  const mountsByOp = new Map<string, VolumeMountEntry[]>();
+  const mountsByOp = new Map<string, Volume[]>();
   for (const volume of volumes) {
     if (volume.name) topVolumes[volume.name] = serializeVolumeDefinition(volume);
     for (const mount of volume.mounts) {
@@ -197,7 +177,7 @@ function indexVolumesAndMounts(volumes: DeployVolume[]): {
 
 function applyOpMounts(
   ops: RawOp[],
-  mountsByOp: Map<string, VolumeMountEntry[]>,
+  mountsByOp: Map<string, Volume[]>,
 ): void {
   for (const op of ops) {
     if (op?.type !== "container/run" || !op.args) continue;
@@ -211,12 +191,12 @@ function applyOpMounts(
 export function applyDeployVolumes(
   definition: JobDefinition,
   volumes: DeployVolume[],
-): JobDefinitionWithVolumes {
-  const next = JSON.parse(JSON.stringify(definition)) as JobDefinitionWithVolumes;
+): JobDefinition {
+  const next = JSON.parse(JSON.stringify(definition)) as JobDefinition;
   const { topVolumes, mountsByOp } = indexVolumesAndMounts(volumes);
   if (Object.keys(topVolumes).length > 0) next.volumes = topVolumes;
   else delete next.volumes;
-  applyOpMounts((next.ops ?? []) as RawOp[], mountsByOp);
+  applyOpMounts((next.ops ?? []) as unknown as RawOp[], mountsByOp);
   return next;
 }
 
@@ -224,7 +204,7 @@ export function applyDeployVolumes(
 export function applyS3Volumes(
   definition: JobDefinition,
   s3Volumes: DeployVolume[],
-): JobDefinitionWithVolumes {
+): JobDefinition {
   const locals = extractDeployVolumes(definition).filter(
     (volume) => volume.kind === "local",
   );
@@ -234,14 +214,15 @@ export function applyS3Volumes(
 /** Splits an op's `args.volumes` into editable local mounts and preserved S3 mounts. */
 export function splitOpVolumes(
   rawVolumes: unknown,
-  topVolumes: Record<string, VolumeDefinition> | undefined,
-): { localMounts: LocalVolumeMount[]; s3Mounts: VolumeMountEntry[] } {
+  topVolumes: VolumeDefinitions | undefined,
+): { localMounts: LocalVolumeMount[]; s3Mounts: Volume[] } {
   const localMounts: LocalVolumeMount[] = [];
-  const s3Mounts: VolumeMountEntry[] = [];
+  const s3Mounts: Volume[] = [];
   if (!Array.isArray(rawVolumes)) return { localMounts, s3Mounts };
-  for (const item of rawVolumes as VolumeMountEntry[]) {
+  for (const item of rawVolumes as Volume[]) {
     if (!item || typeof item.name !== "string") continue;
-    if (topVolumes?.[item.name]?.type === "s3") {
+    const name: string = item.name;
+    if (topVolumes?.[name]?.type === "s3") {
       s3Mounts.push({ ...item });
     } else {
       localMounts.push({
@@ -257,8 +238,8 @@ export function splitOpVolumes(
 /** Merges editable local mounts back with preserved S3 mounts for `op.args.volumes`. */
 export function mergeOpVolumes(
   localMounts: LocalVolumeMount[],
-  s3Mounts: VolumeMountEntry[],
-): VolumeMountEntry[] {
+  s3Mounts: Volume[],
+): Volume[] {
   const locals = localMounts
     .filter((m) => m.name || m.dest)
     .map((m) => ({
@@ -271,7 +252,7 @@ export function mergeOpVolumes(
 
 /** Keeps all S3 definitions and ensures every referenced local volume is declared. */
 export function syncLocalTopVolumes(
-  existing: Record<string, VolumeDefinition> | undefined,
+  existing: VolumeDefinitions | undefined,
   localNames: string[],
 ): VolumeDefinitions | undefined {
   const next: VolumeDefinitions = {};
@@ -292,7 +273,7 @@ export function syncLocalTopVolumes(
 export function reapplyDeployVolumes(
   target: JobDefinition,
   volumes: DeployVolume[],
-): JobDefinitionWithVolumes {
+): JobDefinition {
   if (!volumes.length) return target;
   const targetOps = listContainerOps(target);
   const targetIds = new Set(targetOps.map((op) => op.id));

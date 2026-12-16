@@ -27,7 +27,7 @@ interface RawOp {
   args?: Record<string, unknown>;
 }
 
-/** Validates all configured volumes against the approved job definition schema. */
+/** Validates all configured volumes against the `@nosana/kit` job definition schema. */
 export function validateDeployVolumes(
   volumes: DeployVolume[],
   definition?: JobDefinition | null,
@@ -167,7 +167,7 @@ function collectLegacyCreateVolumeNames(
   definition: JobDefinition | null | undefined,
 ): Set<string> {
   const names = new Set<string>();
-  const ops = (definition?.ops ?? []) as RawOp[];
+  const ops = (definition?.ops ?? []) as unknown as RawOp[];
   for (const op of ops) {
     if (
       op?.type === "container/create-volume" &&

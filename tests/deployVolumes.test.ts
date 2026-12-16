@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { validateJobDefinition } from "@nosana/kit";
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -372,4 +373,42 @@ test("applyS3Volumes and builder local-volume helpers never clobber each other",
   ]);
   assert.equal(topSynced?.checkpoints?.type, "s3");
   assert.equal(topSynced?.extra?.type, "local");
+});
+
+test("job definitions produced by applyDeployVolumes pass @nosana/kit validateJobDefinition", () => {
+  const base = multiOpDef();
+  const aws = createDeployVolume("s3", [], listContainerOps(base));
+  aws.name = "checkpoints";
+  aws.s3 = {
+    provider: "aws",
+    bucket: "my-bucket/checkpoints",
+    url: "",
+    region: "us-east-1",
+    accessKeyId: "AKIA123",
+    secretAccessKey: "secret-1",
+  };
+  aws.mounts = [{ opId: "writer", dest: "/checkpoints", readonly: false }];
+
+  const r2 = createDeployVolume("s3", [aws], listContainerOps(base));
+  r2.name = "r2-models";
+  r2.s3 = {
+    provider: "r2",
+    bucket: "models",
+    url: "https://acct.r2.cloudflarestorage.com",
+    region: "auto",
+    accessKeyId: "R2KEY",
+    secretAccessKey: "r2-secret",
+  };
+  r2.mounts = [{ opId: "reader", dest: "/models", readonly: true }];
+
+  const local = createDeployVolume("local", [aws, r2], listContainerOps(base));
+  local.name = "shared-cache";
+  local.mounts = [
+    { opId: "writer", dest: "/cache", readonly: false },
+    { opId: "reader", dest: "/cache", readonly: true },
+  ];
+
+  const def = applyDeployVolumes(base, [aws, r2, local]);
+  const result = validateJobDefinition(def);
+  assert.equal(result.success, true, JSON.stringify(result));
 });
