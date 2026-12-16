@@ -253,6 +253,17 @@
               >
             </dd>
           </div>
+          <div v-if="storage?.length">
+            <dt>Storage</dt>
+            <dd>
+              <span
+                v-for="item in storage"
+                :key="item.key"
+                class="summary-chip"
+                >{{ item.text }}</span
+              >
+            </dd>
+          </div>
           <div v-if="gpus.length">
             <dt>Matching</dt>
             <dd>
@@ -360,6 +371,8 @@ const props = defineProps<{
   gpus: GpuListing[];
   /** The requirements set beyond the GPUs, as chips. */
   requirements: Array<{ key: string; text: string }>;
+  /** Configured storage volumes, as chips. */
+  storage?: Array<{ key: string; text: string }>;
   /** Of the GPUs' free hosts, those every requirement matches; null while unknown. */
   qualifying: number | null;
   /** "1 replica · Stateless · 6-hour rotation": how it runs. */

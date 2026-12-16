@@ -213,6 +213,16 @@
                     <p v-else class="passthrough-note">Advanced restart policy set in JSON — switch to the JSON view to edit it.</p>
                   </div>
                 </div>
+
+                <div class="field">
+                  <div class="lab"><span class="name">Local volumes</span><span class="desc">Job-scoped disk shared across operations with the same name.</span></div>
+                  <div class="control">
+                    <DeployBuilderLocalVolumes
+                      v-model="op.args.localVolumes"
+                      :shared-names="allLocalVolumeNames"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </template>
@@ -220,16 +230,12 @@
       </div>
     </div>
 
-    <!-- Add operation -->
+    <!-- Add container operation -->
     <div class="add-menu-wrap jdb-addop">
-      <button class="add-btn big" @click="addOpMenu = !addOpMenu">
+      <button type="button" class="add-btn big" @click="addOp('container/run')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
-        Add operation
+        Add container
       </button>
-      <div v-if="addOpMenu" class="add-menu">
-        <button @click="addOp('container/run')"><b>Run a container</b><small>Pull an image and run it on a GPU node</small></button>
-        <button @click="addOp('container/create-volume')"><b>Create a volume</b><small>A named disk shared between operations</small></button>
-      </div>
     </div>
   </div>
 </template>
@@ -238,6 +244,7 @@
 import type { JobDefinition } from '@nosana/kit';
 import { useToast } from 'vue-toastification';
 import UIToggleSwitch from '~/components/UI/ToggleSwitch.vue';
+import { mergeOpVolumes, splitOpVolumes, syncLocalTopVolumes } from '~/utils/deployVolumes';
 
 const props = defineProps<{
   modelValue: JobDefinition | null | string;
@@ -257,7 +264,7 @@ const RESTART: [string, string][] = [
 ];
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE'];
 
-const KNOWN_ARG_KEYS = ['image', 'gpu', 'cmd', 'entrypoint', 'expose', 'env', 'resources', 'restart_policy'];
+const KNOWN_ARG_KEYS = ['image', 'gpu', 'cmd', 'entrypoint', 'expose', 'env', 'resources', 'restart_policy', 'volumes'];
 
 const rand = () => Math.random().toString(36).slice(2, 7);
 const idValid = (id: string) => !!id && /^[^\s.]+$/.test(id);
@@ -424,6 +431,8 @@ function parse(input: any): { ops: any[]; _extraTop: Record<string, any> } {
       extraArgs.restart_policy = a.restart_policy;
     }
 
+    const { localMounts, s3Mounts } = splitOpVolumes(a.volumes, extraTop.volumes);
+
     return {
       id: id ?? '', type: 'container/run', _open: true, _resMenu: false,
       _ui: { env: false, data: false, adv: false },
@@ -438,6 +447,8 @@ function parse(input: any): { ops: any[]; _extraTop: Record<string, any> } {
         _exposePassthrough: exposePass,
         env: parseEnv(a.env),
         resources: parseResources(a.resources),
+        localVolumes: localMounts,
+        _s3Volumes: s3Mounts,
         _extraArgs: extraArgs,
       },
     };
@@ -539,10 +550,16 @@ function serialize(w: { ops: any[]; _extraTop: Record<string, any> }): JobDefini
       else delete a.restart_policy;
     }
 
+    const opVolumes = mergeOpVolumes(op.args.localVolumes || [], op.args._s3Volumes || []);
+    if (opVolumes.length) a.volumes = opVolumes; else delete a.volumes;
+
     def.ops.push({ type: op.type, id: op.id, ...op._extraOp, args: a });
   }
 
   Object.assign(def, w._extraTop);
+  const localNames = w.ops.flatMap((op: any) => (op.args?.localVolumes || []).map((v: any) => v.name));
+  const syncedVolumes = syncLocalTopVolumes(w._extraTop.volumes, localNames);
+  if (syncedVolumes) def.volumes = syncedVolumes; else delete def.volumes;
   return def as JobDefinition;
 }
 
@@ -586,12 +603,16 @@ function advSummary(op: any): string {
   const parts: string[] = [];
   if (op.args.entrypoint) parts.push('entrypoint');
   if (!op.args._restartManaged || (op.args.restart_policy && op.args.restart_policy !== 'no')) parts.push('restart policy');
+  const localCount = (op.args.localVolumes || []).filter((v: any) => v.name || v.dest).length;
+  if (localCount) parts.push(`${localCount} local volume${localCount > 1 ? 's' : ''}`);
   return parts.length ? parts.join(' · ') : 'Optional';
 }
 
-/* ---- editing actions ---- */
-const addOpMenu = ref(false);
+const allLocalVolumeNames = computed(() =>
+  [...new Set(working.value.ops.flatMap((op: any) => (op.args?.localVolumes || []).map((v: any) => v.name)).filter(Boolean))],
+);
 
+/* ---- editing actions ---- */
 function newRunOp() {
   return {
     id: 'op-' + rand(), type: 'container/run', _open: true, _resMenu: false,
@@ -599,7 +620,8 @@ function newRunOp() {
     _extraOp: {},
     args: {
       image: '', entrypoint: '', cmd: '', restart_policy: 'no', _restartManaged: true,
-      expose: [], _exposePassthrough: false, env: [], resources: [], _extraArgs: {},
+      expose: [], _exposePassthrough: false, env: [], resources: [],
+      localVolumes: [], _s3Volumes: [], _extraArgs: {},
     },
   };
 }
@@ -614,7 +636,6 @@ function addOp(type: 'container/run' | 'container/create-volume') {
       _extraOp: {}, args: { name: '', _extraArgs: {} },
     });
   }
-  addOpMenu.value = false;
 }
 
 function removeOp(idx: number) {
