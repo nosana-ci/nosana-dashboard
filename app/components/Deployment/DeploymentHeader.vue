@@ -179,11 +179,9 @@
               <span>Update Replicas</span>
             </a>
 
-            <!-- Update Timeout Action (only when a finite timeout is configured) -->
+            <!-- Update Timeout Action -->
             <a
-              v-if="
-                deployment.status !== 'ARCHIVED' && deployment.timeout != null
-              "
+              v-if="deployment.status !== 'ARCHIVED'"
               class="dropdown-item"
               @click="emitAction('update-timeout')"
               :disabled="actionLoading"

@@ -12,9 +12,11 @@ registerHooks({
 });
 
 const {
+  allowsOpenEndedTimeout,
   deploymentBillingHours,
   formatDeploymentStrategy,
   formatDeploymentTimeout,
+  resolveTimeoutUpdate,
 } = await import("../app/utils/deploymentStrategy.ts");
 
 test("formatDeploymentStrategy maps INFINITE to Always on and preserves legacy strategies", () => {
@@ -41,4 +43,29 @@ test("deploymentBillingHours uses 12h market window when timeout is null and exp
   assert.equal(deploymentBillingHours(1), 1);
   assert.equal(deploymentBillingHours(6), 6);
   assert.equal(deploymentBillingHours(0.5), 0.5);
+});
+
+test("allowsOpenEndedTimeout allows null timeout only on INFINITE and SIMPLE-EXTEND", () => {
+  assert.equal(allowsOpenEndedTimeout("INFINITE"), true);
+  assert.equal(allowsOpenEndedTimeout("infinite"), true);
+  assert.equal(allowsOpenEndedTimeout("SIMPLE-EXTEND"), true);
+  assert.equal(allowsOpenEndedTimeout("SCHEDULED"), false);
+  assert.equal(allowsOpenEndedTimeout("SIMPLE"), false);
+  assert.equal(allowsOpenEndedTimeout(null), false);
+  assert.equal(allowsOpenEndedTimeout(undefined), false);
+});
+
+test("resolveTimeoutUpdate allows null for open-ended strategies and validates finite durations", () => {
+  assert.deepEqual(resolveTimeoutUpdate(null, "INFINITE"), {
+    ok: true,
+    minutes: null,
+    successMessage: "Deployment updated to run until stopped",
+  });
+  assert.equal(resolveTimeoutUpdate(null, "SCHEDULED").ok, false);
+  assert.equal(resolveTimeoutUpdate(0, "INFINITE").ok, false);
+  assert.deepEqual(resolveTimeoutUpdate(2.5, "SCHEDULED"), {
+    ok: true,
+    minutes: 150,
+    successMessage: "Job timeout updated to 2.5 hours",
+  });
 });

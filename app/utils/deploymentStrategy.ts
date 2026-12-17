@@ -35,6 +35,44 @@ export function formatDeploymentTimeout(
   return mins ? `${hours}h ${mins}m Timeout` : `${hours}h Timeout`;
 }
 
+/** Whether the strategy permits an open-ended (`timeout: null`) deployment. */
+export function allowsOpenEndedTimeout(
+  strategy: string | undefined | null,
+): boolean {
+  if (!strategy) return false;
+  const normalized = strategy.toUpperCase();
+  return normalized === "INFINITE" || normalized === "SIMPLE-EXTEND";
+}
+
+export type TimeoutUpdatePlan =
+  | { ok: true; minutes: number | null; successMessage: string }
+  | { ok: false; error: string };
+
+/** Validates a requested deployment timeout update and computes the API payload. */
+export function resolveTimeoutUpdate(
+  timeoutHours: number | null,
+  strategy: string | undefined | null,
+): TimeoutUpdatePlan {
+  if (timeoutHours === null && allowsOpenEndedTimeout(strategy)) {
+    return {
+      ok: true,
+      minutes: null,
+      successMessage: "Deployment updated to run until stopped",
+    };
+  }
+  if (typeof timeoutHours !== "number" || timeoutHours < 0.0167) {
+    return {
+      ok: false,
+      error: "Timeout must be at least 1 minute (0.0167 hours)",
+    };
+  }
+  return {
+    ok: true,
+    minutes: Math.round(timeoutHours * 60),
+    successMessage: `Job timeout updated to ${timeoutHours} hours`,
+  };
+}
+
 /**
  * Hours used to check pre-deploy funds: explicit duration when set, otherwise
  * the 12-hour market window for open-ended deployments.

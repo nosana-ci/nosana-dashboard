@@ -24,22 +24,33 @@
       </header>
 
       <section class="modal-card-body">
-        <div class="field mb-0">
+        <div v-if="allowOpenEnded" class="field">
+          <label class="checkbox is-flex is-align-items-center is-gap-2">
+            <input
+              type="checkbox"
+              :checked="isOpenEnded"
+              @change="toggleOpenEnded(($event.target as HTMLInputElement).checked)"
+            />
+            <span class="is-size-7 has-text-weight-semibold">
+              Run until stopped
+            </span>
+          </label>
+          <p class="help">
+            Jobs extend automatically until you stop the deployment.
+          </p>
+        </div>
+
+        <div v-if="!isOpenEnded" class="field mb-0">
           <label class="label is-size-7">Timeout (hours)</label>
           <div class="control">
             <input
+              v-model="hoursInput"
               type="number"
               class="input"
-              :value="timeoutHours"
               min="0.0167"
               step="0.1"
               placeholder="1"
-              @input="
-                $emit(
-                  'update:timeoutHours',
-                  Number(($event.target as HTMLInputElement).value),
-                )
-              "
+              @input="handleHoursInput"
             />
           </div>
           <p class="help">Maximum runtime before the deployment shuts itself down.</p>
@@ -53,7 +64,7 @@
           <button
             class="button is-success"
             :class="{ 'is-loading': actionLoading }"
-            :disabled="actionLoading || !timeoutHours || timeoutHours < 0.0167"
+            :disabled="!canSubmit"
             @click="submit"
           >
             Update
@@ -67,22 +78,70 @@
 <script setup lang="ts">
 import ClockIcon from "@/assets/img/icons/clock.svg?component";
 
+const MIN_HOURS = 0.0167;
+
 const props = defineProps<{
   modelValue: boolean;
   timeoutHours: number | null;
   currentTimeoutDisplay: string;
+  allowOpenEnded?: boolean;
   actionLoading: boolean;
 }>();
 
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
-  "update:timeoutHours": [value: number];
+  "update:timeoutHours": [value: number | null];
   confirm: [];
 }>();
 
+const lastFiniteHours = ref(1);
+const hoursInput = ref("");
+
+watch(
+  () => props.timeoutHours,
+  (val) => {
+    if (typeof val === "number" && val >= MIN_HOURS) {
+      lastFiniteHours.value = val;
+      if (Number(hoursInput.value) !== val) hoursInput.value = String(val);
+    } else if (val === null) {
+      hoursInput.value = "";
+    }
+  },
+  { immediate: true },
+);
+
+const isOpenEnded = computed(
+  () => Boolean(props.allowOpenEnded) && props.timeoutHours === null,
+);
+
+const toggleOpenEnded = (checked: boolean) => {
+  if (checked) {
+    emit("update:timeoutHours", null);
+    return;
+  }
+  hoursInput.value = String(lastFiniteHours.value);
+  emit("update:timeoutHours", lastFiniteHours.value);
+};
+
+const handleHoursInput = () => {
+  if (hoursInput.value === "") {
+    emit("update:timeoutHours", 0);
+    return;
+  }
+  const parsed = Number(hoursInput.value);
+  emit("update:timeoutHours", Number.isFinite(parsed) ? parsed : 0);
+};
+
+const canSubmit = computed(() => {
+  if (props.actionLoading) return false;
+  if (isOpenEnded.value) return true;
+  return typeof props.timeoutHours === "number" && props.timeoutHours >= MIN_HOURS;
+});
+
 const summary = computed(() => {
+  if (isOpenEnded.value) return "Runs until stopped";
   const next = props.timeoutHours;
-  if (!next || next < 0.0167) return "Enter a new timeout";
+  if (typeof next !== "number" || next < MIN_HOURS) return "Enter a new timeout";
   return `Runs for up to ${next}h`;
 });
 

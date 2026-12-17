@@ -209,6 +209,7 @@
               ? `${(deployment.timeout / 60).toFixed(2)}h`
               : 'Runs until Stopped'
           "
+          :allowOpenEnded="allowsOpenEndedTimeout(deployment.strategy)"
           :actionLoading="actionLoading"
           @confirm="updateJobTimeout()"
         />
@@ -273,6 +274,7 @@ import { NULL_ADDRESS } from "~/utils/solana";
 import { useLlmEndpoint } from "~/composables/jobs/useLlmEndpoint";
 import { chatKeyStorageKey } from "~/utils/llmChat";
 import { extractDeployVolumes } from "~/utils/deployVolumes";
+import { allowsOpenEndedTimeout } from "~/utils/deploymentStrategy";
 import ModelChat from "~/components/Common/ModelChat.vue";
 
 // --- Auth setup ---
@@ -1028,6 +1030,12 @@ watch(showReplicasModal, (isOpen) => {
 });
 
 watch(showTimeoutModal, (isOpen) => {
+  if (isOpen && deployment.value) {
+    newTimeoutHours.value =
+      deployment.value.timeout != null
+        ? Number((deployment.value.timeout / 60).toFixed(2))
+        : null;
+  }
   if (!isOpen && route.query.action === "update-timeout") clearAction();
 });
 
