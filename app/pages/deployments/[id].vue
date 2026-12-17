@@ -119,6 +119,13 @@
             <div v-if="activeTab === 'configuration'" class="tab-pane">
               <DeploymentSshKeys :deployment-id="deployment.id" />
 
+              <DeploymentVolumes
+                v-if="deploymentVolumes.length"
+                :volumes="deploymentVolumes"
+                :confidential="Boolean(deployment.confidential)"
+                @browse="openVolumePanel($event.name)"
+              />
+
               <DeploymentJobDefinitionEditor
                 ref="jobDefEditorComponent"
                 :jobDefinitionModel="jobDefinitionModel"
@@ -177,6 +184,13 @@
         @close="closeJobPanel"
       />
 
+      <!-- Slide-out S3 volume viewer (?volume=...) -->
+      <DeploymentVolumePanel
+        v-if="deployment"
+        :volume="activePanelVolume"
+        @close="closeVolumePanel"
+      />
+
       <!-- Modals -->
       <template v-if="deployment">
         <DeploymentReplicasModal
@@ -190,7 +204,12 @@
         <DeploymentTimeoutModal
           v-model="showTimeoutModal"
           v-model:timeoutHours="newTimeoutHours"
-          :currentTimeoutDisplay="(deployment.timeout / 60).toFixed(2)"
+          :currentTimeoutDisplay="
+            deployment.timeout != null
+              ? `${(deployment.timeout / 60).toFixed(2)}h`
+              : 'Runs until Stopped'
+          "
+          :allowOpenEnded="allowsOpenEndedTimeout(deployment.strategy)"
           :actionLoading="actionLoading"
           @confirm="updateJobTimeout()"
         />
@@ -254,6 +273,8 @@ import { warmJobHeaders } from "~/utils/kitJobAccess";
 import { NULL_ADDRESS } from "~/utils/solana";
 import { useLlmEndpoint } from "~/composables/jobs/useLlmEndpoint";
 import { chatKeyStorageKey } from "~/utils/llmChat";
+import { extractDeployVolumes } from "~/utils/deployVolumes";
+import { allowsOpenEndedTimeout } from "~/utils/deploymentStrategy";
 import ModelChat from "~/components/Common/ModelChat.vue";
 
 // --- Auth setup ---
@@ -293,6 +314,10 @@ const panelView = ref<JobPanelView>(
 );
 // Operation whose shell opens on its own ("*" = first), set by a row's SSH button.
 const panelAutoConnect = ref("");
+// Volume viewer slide-out drawer (?volume=...), mutually exclusive with ?job.
+const panelVolumeName = ref(
+  panelJob.value ? "" : (route.query.volume?.toString() ?? ""),
+);
 
 // --- Composables ---
 const detail = useDeploymentDetail({
@@ -555,6 +580,7 @@ const jobDef = useDeploymentJobDefinition({
 
 const {
   jobDefinitionModel,
+  originalDefinition,
   loadingJobDefinition,
   loadJobDefinition,
   hasDefinitionChanged,
@@ -753,21 +779,28 @@ const openRevision = (revision: number) => {
 // A link elsewhere on the page can change ?tab / ?job without remounting the
 // page (the Direct SSH empty state points at Configuration), so follow the URL.
 watch(
-  () => [route.query.tab?.toString(), route.query.job?.toString()] as const,
-  ([tab, job]) => {
+  () =>
+    [
+      route.query.tab?.toString(),
+      route.query.job?.toString(),
+      route.query.volume?.toString(),
+    ] as const,
+  ([tab, job, volume]) => {
     activeTab.value = tab && DEPLOYMENT_TABS.includes(tab) ? tab : "overview";
     panelJob.value = job ?? "";
     if (!panelJob.value) panelAutoConnect.value = "";
+    panelVolumeName.value = panelJob.value ? "" : (volume ?? "");
   },
 );
 
-// --- Job panel ---
+// --- Job & volume panels ---
 const syncPanelQuery = () => {
   router.replace({
     query: {
       ...route.query,
       job: panelJob.value || undefined,
       view: panelJob.value ? panelView.value : undefined,
+      volume: panelVolumeName.value || undefined,
     },
   });
 };
@@ -777,6 +810,7 @@ const openJobPanel = (
   view: JobPanelView = "details",
   autoConnectOp = "",
 ) => {
+  panelVolumeName.value = "";
   panelJob.value = jobId;
   panelView.value = view;
   panelAutoConnect.value = autoConnectOp;
@@ -786,6 +820,18 @@ const openJobPanel = (
 const closeJobPanel = () => {
   panelJob.value = "";
   panelAutoConnect.value = "";
+  syncPanelQuery();
+};
+
+const openVolumePanel = (volumeName: string) => {
+  panelJob.value = "";
+  panelAutoConnect.value = "";
+  panelVolumeName.value = volumeName;
+  syncPanelQuery();
+};
+
+const closeVolumePanel = () => {
+  panelVolumeName.value = "";
   syncPanelQuery();
 };
 
@@ -815,6 +861,25 @@ watch(
   (tab) => tab === "chat" && deploymentChat.recheck(),
   { immediate: true },
 );
+
+// Configured volumes on the saved active revision, shown under Configuration.
+const deploymentVolumes = computed(() =>
+  extractDeployVolumes(originalDefinition.value),
+);
+const activePanelVolume = computed(
+  () =>
+    deploymentVolumes.value.find(
+      (volume) =>
+        volume.kind === "s3" && volume.name === panelVolumeName.value,
+    ) ?? null,
+);
+// Drop an unknown ?volume= query parameter once the saved revision has loaded.
+watch([originalDefinition, panelVolumeName], ([definition, volumeName]) => {
+  if (definition && volumeName && !activePanelVolume.value) {
+    panelVolumeName.value = "";
+    syncPanelQuery();
+  }
+});
 
 // The Chat tab is there only when the definition serves a chat model.
 const visibleTabs = computed(() =>
@@ -965,6 +1030,12 @@ watch(showReplicasModal, (isOpen) => {
 });
 
 watch(showTimeoutModal, (isOpen) => {
+  if (isOpen && deployment.value) {
+    newTimeoutHours.value =
+      deployment.value.timeout != null
+        ? Number((deployment.value.timeout / 60).toFixed(2))
+        : null;
+  }
   if (!isOpen && route.query.action === "update-timeout") clearAction();
 });
 

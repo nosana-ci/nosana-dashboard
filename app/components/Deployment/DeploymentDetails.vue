@@ -22,19 +22,23 @@
             :title="runsOn.title ? undefined : runsOn.main"
             >{{ runsOn.main }}</CommonHoverTip
           >
-          <span class="gpu-addr" :title="deployment.market ?? undefined">{{
-            runsOn.sub
-          }}</span>
+          <span
+            v-if="hasOtherRequirements"
+            class="gpu-addr"
+            :title="deployment.market ?? undefined"
+            >{{ runsOn.sub }}</span
+          >
         </div>
 
         <!-- Strategy -->
         <div class="stat">
           <span class="k">Strategy</span>
           <span class="v sm">{{ formatStrategy(deployment.strategy) }}</span>
-          <span class="s" :title="scheduleTitle"
+          <span v-if="showStrategySub" class="s" :title="scheduleTitle"
             ><template v-if="isScheduled && scheduleHuman"
-              >{{ scheduleHuman }}<span class="sep">|</span></template
-            >{{ timeoutDisplay }} Timeout</span
+              >{{ scheduleHuman
+              }}<span v-if="timeoutDisplay" class="sep">|</span></template
+            >{{ timeoutDisplay }}</span
           >
         </div>
 
@@ -42,7 +46,6 @@
         <div class="stat">
           <span class="k">Revision</span>
           <span class="v">{{ deployment.active_revision }}</span>
-          <span class="s">Active</span>
         </div>
 
         <!-- Replicas -->
@@ -68,7 +71,12 @@
 <script setup lang="ts">
 import type { Deployment } from "@nosana/kit";
 import DeploymentVaultStat from "~/components/Deployment/DeploymentVaultStat.vue";
+import {
+  formatDeploymentStrategy,
+  formatDeploymentTimeout,
+} from "~/utils/deploymentStrategy";
 import { parseCronExpression } from "~/utils/parseCronExpression";
+import { GPU_KEY } from "~/composables/useNodeRequirements";
 import { truncateMiddle } from "~/utils/solana";
 
 const props = defineProps<{
@@ -85,35 +93,36 @@ const emit = defineEmits<{
   "change-requirements": [];
 }>();
 
-const formatStrategy = (strategy: string | undefined | null): string => {
-  if (!strategy) return "-";
-  return strategy
-    .toLowerCase()
-    .replace(/-/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-};
+const formatStrategy = formatDeploymentStrategy;
 
 // What the deployment runs on: its pinned market by its GPU, its GPUs, or any
-// GPU, with its other requirements (or "No requirements") under it.
+// GPU. Sub-line appears only when host requirements beyond the GPU are set.
 const { describe: describeTargeting } = useRunsOn();
 const runsOn = computed(() => describeTargeting(props.deployment));
+const hasOtherRequirements = computed(() =>
+  Object.keys(props.deployment?.requirements ?? {}).some(
+    (key) => key !== GPU_KEY,
+  ),
+);
 
+const timeoutDisplay = computed(() =>
+  props.deployment?.timeout != null
+    ? formatDeploymentTimeout(props.deployment.timeout)
+    : "",
+);
 
-// Container timeout (stored in minutes) → "1h", "1h 30m", or "45m" — no trailing 0m.
-const timeoutDisplay = computed(() => {
-  const mins = props.deployment?.timeout || 0;
-  if (mins < 60) return `${mins}m`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return m ? `${h}h ${m}m` : `${h}h`;
-});
-
-// Scheduled deployments show their cadence beside the timeout.
+// Scheduled deployments show their cadence (and run timeout); open-ended
+// deployments omit the sub-line altogether.
 const isScheduled = computed(
   () => props.deployment?.strategy?.toUpperCase() === "SCHEDULED",
 );
 const scheduleHuman = computed(() =>
   props.deploymentSchedule ? parseCronExpression(props.deploymentSchedule) : "",
+);
+const showStrategySub = computed(
+  () =>
+    (isScheduled.value && Boolean(scheduleHuman.value)) ||
+    Boolean(timeoutDisplay.value),
 );
 const scheduleTitle = computed(() =>
   props.deploymentSchedule

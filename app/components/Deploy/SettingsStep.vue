@@ -1,130 +1,143 @@
 <template>
   <div class="settings-step">
     <div class="settings-card">
-      <h3 class="settings-heading">Run strategy</h3>
-      <div class="strategy-list">
-        <div
-          v-for="option in strategyOptions"
-          :key="option.id"
-          class="strategy-card"
-          :class="{ 'is-picked': strategy === option.id }"
-        >
-          <label class="strategy-pick">
-            <input
-              class="strategy-radio"
-              type="radio"
-              name="run-strategy"
-              :value="option.id"
-              :checked="strategy === option.id"
-              @change="emit('update:strategy', option.id)"
-            />
-            <span class="strategy-text">
-              <strong>{{ option.title }}</strong>
-              <span>{{ option.description }}</span>
-            </span>
-          </label>
-
-          <div
-            v-if="option.id === 'SCHEDULED' && strategy === 'SCHEDULED'"
-            class="strategy-schedule"
-          >
-            <label class="label is-size-7" for="settings-schedule">
-              Cron expression
-            </label>
-            <input
-              id="settings-schedule"
-              v-model="scheduleModel"
-              class="input is-family-monospace"
-              type="text"
-              placeholder="0 0 * * *"
-            />
-            <p v-if="schedule" class="help">
-              {{ parseCronExpression(schedule) }}
-            </p>
-            <div class="schedule-examples" aria-label="Example schedules">
+      <div class="settings-top-row">
+        <div class="settings-top-col">
+          <h3 class="settings-heading">Replicas</h3>
+          <div class="settings-field">
+            <div class="stepper">
               <button
-                v-for="example in SCHEDULE_EXAMPLES"
-                :key="example.cron"
                 type="button"
-                class="schedule-example"
-                :class="{ 'is-active': schedule === example.cron }"
-                @click="emit('update:schedule', example.cron)"
+                class="stepper-button"
+                aria-label="Fewer replicas"
+                :disabled="replicas <= MIN_REPLICAS"
+                @click="setReplicas(replicas - 1)"
               >
-                {{ example.label }}
+                −
+              </button>
+              <input
+                id="settings-replicas"
+                v-model="replicasInput"
+                class="stepper-input"
+                type="number"
+                inputmode="numeric"
+                aria-label="Replicas"
+                :min="MIN_REPLICAS"
+                :max="MAX_REPLICAS"
+                @input="handleReplicasInput"
+                @blur="replicasInput = String(replicas)"
+              />
+              <button
+                type="button"
+                class="stepper-button"
+                aria-label="More replicas"
+                :disabled="replicas >= MAX_REPLICAS"
+                @click="setReplicas(replicas + 1)"
+              >
+                +
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-top-col">
+          <h3 class="settings-heading">
+            Schedule <span class="settings-heading-note">(optional)</span>
+          </h3>
+          <div class="schedule-card" :class="{ 'is-picked': isScheduled }">
+            <button
+              type="button"
+              class="schedule-toggle"
+              role="switch"
+              aria-label="Run on a schedule"
+              :aria-checked="isScheduled"
+              @click="toggleScheduled"
+            >
+              <span class="schedule-toggle-label">
+                {{
+                  isScheduled
+                    ? "Runs on the cron schedule below."
+                    : "Off by default. Deployments stay always on and run until stopped."
+                }}
+              </span>
+              <span
+                class="schedule-switch"
+                :class="{ 'is-on': isScheduled }"
+                aria-hidden="true"
+              >
+                <span class="schedule-switch-thumb" />
+              </span>
+            </button>
+
+            <div v-if="isScheduled" class="schedule-fields">
+              <div class="settings-field">
+                <label class="label is-size-7" for="settings-schedule">
+                  Cron expression
+                </label>
+                <input
+                  id="settings-schedule"
+                  v-model="scheduleModel"
+                  class="input is-family-monospace"
+                  type="text"
+                  placeholder="0 0 * * *"
+                />
+                <p v-if="schedule" class="help">
+                  {{ parseCronExpression(schedule) }}
+                </p>
+                <div class="schedule-examples" aria-label="Example schedules">
+                  <button
+                    v-for="example in SCHEDULE_EXAMPLES"
+                    :key="example.cron"
+                    type="button"
+                    class="schedule-example"
+                    :class="{ 'is-active': schedule === example.cron }"
+                    @click="emit('update:schedule', example.cron)"
+                  >
+                    {{ example.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings-field duration-field">
+                <label class="label is-size-7" for="settings-duration">
+                  Run duration
+                </label>
+                <div class="field has-addons mb-0">
+                  <div class="control is-expanded">
+                    <input
+                      id="settings-duration"
+                      v-model="durationInput"
+                      class="input"
+                      type="number"
+                      step="any"
+                      :min="MIN_TIMEOUT_HOURS"
+                      :max="MAX_TIMEOUT_HOURS"
+                      @input="handleDurationInput"
+                      @blur="handleDurationBlur"
+                    />
+                  </div>
+                  <div class="control">
+                    <span class="button is-static duration-unit">hours</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-if="hasLegacyRuntime" class="legacy-runtime-note">
+              <span>
+                Inherited from clone:
+                <strong>{{ legacyRuntimeSummary }}</strong>
+              </span>
+              <button
+                type="button"
+                class="legacy-runtime-reset"
+                @click="switchToAlwaysOn"
+              >
+                Switch to always on
               </button>
             </div>
           </div>
         </div>
       </div>
-
-      <h3 class="settings-heading">Replicas &amp; duration</h3>
-      <div class="settings-row">
-        <div class="settings-field">
-          <label class="label is-size-7" for="settings-replicas"
-            >Replicas</label
-          >
-          <div class="stepper">
-            <button
-              type="button"
-              class="stepper-button"
-              aria-label="Fewer replicas"
-              :disabled="replicas <= MIN_REPLICAS"
-              @click="setReplicas(replicas - 1)"
-            >
-              −
-            </button>
-            <input
-              id="settings-replicas"
-              v-model="replicasInput"
-              class="stepper-input"
-              type="number"
-              inputmode="numeric"
-              :min="MIN_REPLICAS"
-              :max="MAX_REPLICAS"
-              @input="handleReplicasInput"
-              @blur="replicasInput = String(replicas)"
-            />
-            <button
-              type="button"
-              class="stepper-button"
-              aria-label="More replicas"
-              :disabled="replicas >= MAX_REPLICAS"
-              @click="setReplicas(replicas + 1)"
-            >
-              +
-            </button>
-          </div>
-        </div>
-
-        <div v-if="strategy !== 'SIMPLE-EXTEND'" class="settings-field">
-          <label class="label is-size-7" for="settings-duration">
-            {{ durationLabel }}
-          </label>
-          <div class="field has-addons mb-0">
-            <div class="control is-expanded">
-              <input
-                id="settings-duration"
-                v-model="durationInput"
-                class="input"
-                type="number"
-                step="any"
-                :min="minTimeoutHours"
-                :max="MAX_TIMEOUT_HOURS"
-                @input="handleDurationInput"
-                @blur="handleDurationBlur"
-              />
-            </div>
-            <div class="control">
-              <span class="button is-static duration-unit">hours</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <p class="settings-hint">
-        Each replica runs its own copy. Two replicas do not combine their GPU
-        memory.
-      </p>
 
       <h3 class="settings-heading">
         Persistent storage <span class="settings-heading-note">(optional)</span>
@@ -152,26 +165,28 @@ import type { JobDefinition } from "@nosana/kit";
 import {
   MAX_TIMEOUT_HOURS,
   MIN_TIMEOUT_HOURS,
-  MIN_INFINITE_TIMEOUT_HOURS,
 } from "~/composables/useTimeoutConstants";
 import { parseCronExpression } from "~/utils/parseCronExpression";
+import {
+  formatDeploymentStrategy,
+  formatDeploymentTimeout,
+} from "~/utils/deploymentStrategy";
 
 const props = defineProps<{
   jobDefinition: JobDefinition | null;
   replicas: number;
-  /** Hours. */
-  timeout: number;
+  /** Hours, or null when running until stopped. */
+  timeout: number | null;
   strategy: string;
   schedule: string;
   sshPublicKeys: string[];
-  hideSimpleExtend: boolean;
 }>();
 
 const emit = defineEmits<{
   "update:jobDefinition": [JobDefinition];
   "update:replicas": [number];
-  /** Hours. */
-  "update:timeout": [number];
+  /** Hours, or null when running until stopped. */
+  "update:timeout": [number | null];
   "update:strategy": [string];
   "update:schedule": [string];
   "update:sshPublicKeys": [string[]];
@@ -181,42 +196,8 @@ const emit = defineEmits<{
 
 const MIN_REPLICAS = 1;
 const MAX_REPLICAS = 100;
+const DEFAULT_SCHEDULED_HOURS = 1;
 
-// Stateless first: it is the default and the one most workloads want.
-const STRATEGIES: Array<{ id: string; title: string; description: string }> = [
-  {
-    id: "INFINITE",
-    title: "Stateless",
-    description:
-      "Always on. Jobs that stop or crash are replaced on any host, so APIs and apps stay up until you stop the deployment.",
-  },
-  {
-    id: "SIMPLE-EXTEND",
-    title: "Stateful",
-    description:
-      "Runs to completion. Every job keeps its host, and the deployment stops when the last one finishes. Ideal for notebooks and training.",
-  },
-  {
-    id: "SCHEDULED",
-    title: "Scheduled",
-    description:
-      "Starts a run on a schedule you set. Ideal for nightly batch jobs, reports and recurring agentic tasks.",
-  },
-];
-
-// What the duration means depends on the strategy: stateless jobs rotate
-// hosts on it, a scheduled run lasts for it.
-const durationLabel = computed(() =>
-  props.strategy === "INFINITE" ? "Rotation interval" : "Run duration",
-);
-
-const strategyOptions = computed(() =>
-  STRATEGIES.filter(
-    (option) => option.id !== "SIMPLE-EXTEND" || !props.hideSimpleExtend,
-  ),
-);
-
-// Common schedules as presets, so a cron line is a click rather than a lookup.
 const SCHEDULE_EXAMPLES = [
   { label: "Every hour", cron: "0 * * * *" },
   { label: "Daily at midnight", cron: "0 0 * * *" },
@@ -224,21 +205,48 @@ const SCHEDULE_EXAMPLES = [
   { label: "Mondays at 08:00", cron: "0 8 * * 1" },
 ];
 
+const isScheduled = computed(() => props.strategy === "SCHEDULED");
+const hasLegacyRuntime = computed(
+  () =>
+    !isScheduled.value &&
+    (props.strategy !== "INFINITE" || props.timeout !== null),
+);
+const legacyRuntimeSummary = computed(() => {
+  const strategyLabel = formatDeploymentStrategy(props.strategy);
+  if (props.timeout === null) return strategyLabel;
+  const timeoutLabel = formatDeploymentTimeout(Math.round(props.timeout * 60));
+  return `${strategyLabel} · ${timeoutLabel}`;
+});
+
+const switchToAlwaysOn = () => {
+  emit("update:strategy", "INFINITE");
+  emit("update:timeout", null);
+};
+
+const toggleScheduled = () => {
+  if (isScheduled.value) {
+    switchToAlwaysOn();
+    return;
+  }
+  emit("update:strategy", "SCHEDULED");
+  emit("update:timeout", props.timeout ?? DEFAULT_SCHEDULED_HOURS);
+};
+
 const scheduleModel = computed({
   get: () => props.schedule,
   set: (value: string) => emit("update:schedule", value),
 });
 
-// --- Replicas: the stepper shows what was typed until blur, then snaps back
-// to the clamped value the page holds.
 const replicasInput = ref(String(props.replicas));
 watch(
   () => props.replicas,
   (count) => {
-    if (Number(replicasInput.value) !== count)
+    if (Number(replicasInput.value) !== count) {
       replicasInput.value = String(count);
+    }
   },
 );
+
 const setReplicas = (count: number) => {
   const clamped = Math.min(
     MAX_REPLICAS,
@@ -246,42 +254,46 @@ const setReplicas = (count: number) => {
   );
   emit("update:replicas", clamped);
 };
+
 const handleReplicasInput = () => {
   const entered = Number(replicasInput.value);
-  if (replicasInput.value !== "" && !Number.isNaN(entered))
+  if (replicasInput.value !== "" && !Number.isNaN(entered)) {
     setReplicas(entered);
+  }
 };
 
-// --- Duration, in hours only; the field clamps to the allowed range on blur.
 const roundHours = (hours: number) => Math.round(hours * 1000) / 1000;
-const durationInput = ref(String(roundHours(props.timeout)));
-const minTimeoutHours = computed(() =>
-  props.strategy === "INFINITE"
-    ? MIN_INFINITE_TIMEOUT_HOURS
-    : MIN_TIMEOUT_HOURS,
+const durationInput = ref(
+  String(roundHours(props.timeout ?? DEFAULT_SCHEDULED_HOURS)),
 );
+
 watch(
   () => props.timeout,
   (hours) => {
+    if (hours === null) return;
     const shown = roundHours(hours);
-    if (Number(durationInput.value) !== shown)
+    if (Number(durationInput.value) !== shown) {
       durationInput.value = String(shown);
+    }
   },
 );
+
 const handleDurationInput = () => {
   const entered = Number(durationInput.value);
-  if (durationInput.value === "" || Number.isNaN(entered) || entered <= 0)
+  if (durationInput.value === "" || Number.isNaN(entered) || entered <= 0) {
     return;
+  }
   emit("update:timeout", roundHours(entered));
 };
+
 const handleDurationBlur = () => {
   const entered = Number(durationInput.value);
   const hours =
     durationInput.value === "" || Number.isNaN(entered) || entered <= 0
-      ? minTimeoutHours.value
+      ? MIN_TIMEOUT_HOURS
       : Math.min(
           MAX_TIMEOUT_HOURS,
-          Math.max(minTimeoutHours.value, roundHours(entered)),
+          Math.max(MIN_TIMEOUT_HOURS, roundHours(entered)),
         );
   durationInput.value = String(hours);
   emit("update:timeout", hours);
@@ -289,39 +301,22 @@ const handleDurationBlur = () => {
 </script>
 
 <style lang="scss" scoped>
-.settings-step {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-}
-
-// --- The card: the slide-over it opens in is the panel, so it sits flat.
-.settings-card {
-  margin: 0;
-}
-
-.settings-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  min-width: 0;
-}
-
-.settings-row {
+.settings-step { display: flex; flex-direction: column; gap: 1.25rem; }
+.settings-card { margin: 0; }
+.settings-field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.settings-top-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
   gap: 1.25rem;
+  align-items: start;
 }
-
+.settings-top-col { min-width: 0; }
+.settings-top-col > .settings-heading { margin-top: 0; }
 @media screen and (max-width: 767px) {
-  .settings-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .settings-top-row { grid-template-columns: minmax(0, 1fr); }
 }
+.duration-field { max-width: 240px; }
 
-// Replica stepper: the same height and corners as the text fields beside it.
-// Every field on this card shares the look of the template search field on
-// the workload step: a quiet hairline box, green ring on focus.
 .settings-card .input,
 .stepper {
   border: 1px solid $border-soft;
@@ -329,13 +324,8 @@ const handleDurationBlur = () => {
   background: $white;
   color: $text;
   box-shadow: none;
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
-
-  &:hover {
-    border-color: $border-strong;
-  }
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  &:hover { border-color: $border-strong; }
 }
 
 .settings-card .input:focus,
@@ -344,9 +334,7 @@ const handleDurationBlur = () => {
   box-shadow: 0 0 0 3px rgba($secondary, 0.18);
 }
 
-.settings-card .input::placeholder {
-  color: $text-muted;
-}
+.settings-card .input::placeholder { color: $text-muted; }
 
 .stepper {
   display: flex;
@@ -356,9 +344,6 @@ const handleDurationBlur = () => {
   overflow: hidden;
 }
 
-// The fixed "hours" addon beside the duration number.
-// Bulma sizes a button in its own em, so the input's 2.75em at the base size
-// is written in rem here to come out the same height as the number field.
 .duration-unit {
   height: 2.75rem;
   border: 1px solid $border-soft;
@@ -380,20 +365,9 @@ const handleDurationBlur = () => {
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease;
-
-  &:hover:not(:disabled) {
-    background: $surface-hover;
-  }
-
-  &:focus-visible {
-    outline: 2px solid $secondary;
-    outline-offset: -2px;
-  }
-
-  &:disabled {
-    color: $text-muted;
-    cursor: default;
-  }
+  &:hover:not(:disabled) { background: $surface-hover; }
+  &:focus-visible { outline: 2px solid $secondary; outline-offset: -2px; }
+  &:disabled { color: $text-muted; cursor: default; }
 }
 
 .stepper-input {
@@ -408,129 +382,85 @@ const handleDurationBlur = () => {
   text-align: center;
   -moz-appearance: textfield;
   appearance: textfield;
-
   &::-webkit-outer-spin-button,
-  &::-webkit-inner-spin-button {
-    appearance: none;
-    margin: 0;
-  }
-
-  &:focus {
-    outline: none;
-  }
+  &::-webkit-inner-spin-button { appearance: none; margin: 0; }
+  &:focus { outline: none; }
 }
 
-// The soft green availability note under the replica row.
-.settings-hint {
-  margin: 0.75rem 0 0;
-  font-size: 0.9rem;
-  line-height: 1.5;
-  color: $text-muted;
-}
-
-.settings-heading-note {
-  font-family: $family-sans-serif;
-  font-size: 0.85rem;
-  font-weight: 400;
-  color: $text-muted;
-}
-
+.settings-heading-note { font-family: $family-sans-serif; font-size: 0.85rem; font-weight: 400; color: $text-muted; }
 .settings-heading {
   margin: 1.75rem 0 0.75rem;
-
-  &:first-child {
-    margin-top: 0;
-  }
   font-family: $title-family;
   font-size: 1.15rem;
   font-weight: 600;
   color: $text;
-
-  + .settings-hint {
-    margin-top: -0.25rem;
-    margin-bottom: 1rem;
-  }
+  &:first-child { margin-top: 0; }
 }
 
-// --- Run strategy: large radio cards
-.strategy-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.strategy-card {
+.schedule-card {
   border: 1px solid $border-soft;
-  border-radius: 12px;
+  border-radius: $input-radius;
   background: $white;
-  transition:
-    border-color 0.2s ease,
-    background-color 0.2s ease;
-
-  &:hover {
-    border-color: $border-strong;
-  }
-
-  &.is-picked {
-    border-color: $secondary;
-    background: rgba($secondary, 0.06);
-  }
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+  &:hover { border-color: $border-strong; }
+  &.is-picked { border-color: $secondary; background: rgba($secondary, 0.06); }
 }
 
-.strategy-pick {
+.schedule-toggle {
   display: flex;
-  align-items: flex-start;
-  gap: 0.85rem;
-  padding: 0.9rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: calc(#{$input-control-height} - 2px);
+  padding: 0 0.95rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
   cursor: pointer;
 }
 
-.strategy-radio {
+.schedule-toggle-label {
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: $text-muted;
+  .schedule-card.is-picked & { color: $text; }
+}
+
+.schedule-switch {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 999px;
+  background: $surface-track;
+  transition: background-color 0.2s ease;
+  &.is-on { background: $secondary; }
+}
+
+.schedule-switch-thumb {
   width: 18px;
   height: 18px;
-  margin-top: 2px;
-  accent-color: $secondary;
-  cursor: pointer;
+  border-radius: 50%;
+  background: $white;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 0.2s ease;
+  .schedule-switch.is-on & { transform: translateX(18px); }
 }
 
-.strategy-text {
+.schedule-fields {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-
-  strong {
-    font-size: 0.95rem;
-    color: $text;
-  }
-
-  span {
-    font-size: 0.85rem;
-    color: $text-muted;
-  }
+  gap: 1rem;
+  padding: 0.25rem 0.95rem 0.95rem;
+  .help { margin: 0; color: $text-muted; }
 }
 
-// The cron field revealed inside the scheduled card, aligned with its text.
-.strategy-schedule {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 0 1rem 1rem calc(1rem + 18px + 0.85rem);
-
-  .help {
-    margin: 0;
-    color: $text-muted;
-  }
-}
-
-.schedule-examples {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 0.25rem;
-}
-
+.schedule-examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 0.25rem; }
 .schedule-example {
   padding: 4px 10px;
   border-radius: 999px;
@@ -541,100 +471,56 @@ const handleDurationBlur = () => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition:
-    border-color 0.2s ease,
-    color 0.2s ease;
-
-  &:hover {
-    border-color: $secondary;
-    color: $text;
-  }
-
-  &.is-active {
-    border-color: $secondary;
-    background: rgba($secondary, 0.1);
-    color: $secondary-text;
-  }
+  transition: border-color 0.2s ease, color 0.2s ease;
+  &:hover { border-color: $secondary; color: $text; }
+  &.is-active { border-color: $secondary; background: rgba($secondary, 0.1); color: $secondary-text; }
 }
 
-// --- Dark theme
+.legacy-runtime-note {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
+  padding: 0.55rem 0.95rem; border-top: 1px solid $border-soft; font-size: 0.78rem; color: $text-muted;
+  strong { color: $text; }
+}
+.legacy-runtime-reset {
+  border: 1px solid $border-soft; border-radius: 6px; background: $white; color: $text;
+  padding: 2px 8px; font-family: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer;
+  &:hover { border-color: $secondary; }
+}
+
 html.dark-mode {
-  .stepper-button,
-  .stepper-input,
-  .settings-heading,
-  .strategy-text strong {
-    color: $white;
-  }
-
-  .schedule-example {
-    background: rgba($white, 0.04);
-    border-color: rgba($white, 0.14);
-    color: #d7e0d7;
-
-    &:hover {
-      border-color: $secondary;
-      color: $white;
-    }
-
-    &.is-active {
-      background: rgba($secondary, 0.12);
-      border-color: $secondary;
-      color: $secondary;
-    }
-  }
-
-  .settings-hint,
-  .strategy-text span,
-  .strategy-schedule .help {
-    color: #8a948a;
-  }
-
-  .settings-card .input,
-  .stepper {
+  .stepper-button, .stepper-input, .settings-heading, .schedule-card.is-picked .schedule-toggle-label { color: $white; }
+  .schedule-toggle-label, .schedule-fields .help { color: #8a948a; }
+  .settings-card .input, .stepper {
     background: rgba($white, 0.05);
     border-color: rgba($white, 0.12);
     color: $white;
     color-scheme: dark;
   }
-
-  .settings-card .input::placeholder {
-    color: #6f7a6e;
-  }
-
-  .duration-unit {
-    background: rgba($white, 0.08);
-    border-color: rgba($white, 0.12);
-    color: #8a948a;
-  }
-
-  .settings-card .input:focus,
-  .stepper:focus-within {
+  .settings-card .input::placeholder { color: #6f7a6e; }
+  .duration-unit { background: rgba($white, 0.08); border-color: rgba($white, 0.12); color: #8a948a; }
+  .settings-card .input:focus, .stepper:focus-within {
     border-color: $secondary;
     box-shadow: 0 0 0 3px rgba($secondary, 0.18);
   }
-
   .stepper-button {
-    &:hover:not(:disabled) {
-      background: rgba($white, 0.08);
-    }
-
-    &:disabled {
-      color: #8a948a;
-    }
+    &:hover:not(:disabled) { background: rgba($white, 0.08); }
+    &:disabled { color: #8a948a; }
   }
-
-  .strategy-card {
+  .schedule-card {
     border-color: rgba($white, 0.12);
     background: rgba($white, 0.03);
-
-    &:hover {
-      border-color: rgba($white, 0.24);
-    }
-
-    &.is-picked {
-      border-color: $secondary;
-      background: rgba($secondary, 0.1);
-    }
+    &:hover { border-color: rgba($white, 0.24); }
+    &.is-picked { border-color: $secondary; background: rgba($secondary, 0.1); }
   }
+  .schedule-switch:not(.is-on) { background: rgba($white, 0.16); }
+  .schedule-example {
+    background: rgba($white, 0.04);
+    border-color: rgba($white, 0.14);
+    color: #d7e0d7;
+    &:hover { border-color: $secondary; color: $white; }
+    &.is-active { background: rgba($secondary, 0.12); border-color: $secondary; color: $secondary; }
+  }
+  .legacy-runtime-note { border-top-color: rgba($white, 0.1); color: #8a948a; strong { color: $white; } }
+  .legacy-runtime-reset { background: rgba($white, 0.06); border-color: rgba($white, 0.14); color: $white; }
 }
 </style>

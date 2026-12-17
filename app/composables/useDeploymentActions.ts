@@ -1,5 +1,6 @@
 import type { Deployment, DeploymentRequirements } from "@nosana/kit";
 import { useToast } from "vue-toastification";
+import { resolveTimeoutUpdate } from "~/utils/deploymentStrategy";
 import { parseCronExpression } from "~/utils/parseCronExpression";
 import {
   canArchiveDeployment,
@@ -257,19 +258,18 @@ export function useDeploymentActions(deps: DeploymentActionsDeps) {
   };
 
   const updateJobTimeout = async () => {
-    if (!newTimeoutHours.value || newTimeoutHours.value < 0.0167) {
-      toast.error("Timeout must be at least 1 minute (0.0167 hours)");
+    const plan = resolveTimeoutUpdate(
+      newTimeoutHours.value,
+      deps.deployment.value?.strategy,
+    );
+    if (!plan.ok) {
+      toast.error(plan.error);
       return;
     }
-
     await executeDeploymentAction(
-      () =>
-        deps.deployment.value!.updateTimeout(
-          Math.round((newTimeoutHours.value as number) * 60),
-        ),
-      `Job timeout updated to ${newTimeoutHours.value} hours`,
+      () => deps.deployment.value!.updateTimeout(plan.minutes),
+      plan.successMessage,
     );
-
     newTimeoutHours.value = null;
   };
 
