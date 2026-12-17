@@ -98,7 +98,7 @@ export function classifyPreviewKind(
   if (RAW_TEXT_ONLY_EXTENSIONS.has(ext) || TEXT_EXTENSIONS.has(ext)) {
     return "text";
   }
-  if (ext in SAFE_IMAGE_MIME_BY_EXT) return "image";
+  if (Object.hasOwn(SAFE_IMAGE_MIME_BY_EXT, ext)) return "image";
   return classifyByMime(contentType);
 }
 
@@ -111,7 +111,9 @@ export function safeImageMimeForFile(
   contentType?: string,
 ): string | null {
   const ext = extractExtension(filename);
-  if (ext in SAFE_IMAGE_MIME_BY_EXT) return SAFE_IMAGE_MIME_BY_EXT[ext]!;
+  if (Object.hasOwn(SAFE_IMAGE_MIME_BY_EXT, ext)) {
+    return SAFE_IMAGE_MIME_BY_EXT[ext]!;
+  }
   const mime = normalizedMime(contentType);
   return SAFE_IMAGE_MIMES.has(mime) ? mime : null;
 }

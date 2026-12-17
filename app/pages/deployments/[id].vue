@@ -86,6 +86,7 @@
                     @open="openJobPanel($event)"
                     @viewLogs="openJobPanel($event, 'logs')"
                     @openSsh="openJobPanel($event, 'containers', '*')"
+                    @openFiles="openJobPanel($event, 'files')"
                     @openRevision="openRevision($event)"
                     @active:prev="activePrev"
                     @active:next="activeNext"

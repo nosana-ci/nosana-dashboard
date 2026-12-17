@@ -5,6 +5,7 @@ import type { DeployVolume } from "~/utils/deployVolumes";
 const PANEL_VIEWS: JobPanelView[] = [
   "details",
   "containers",
+  "files",
   "logs",
   "chat",
   "activity",
@@ -127,9 +128,15 @@ export function useDeploymentPanels(deps: {
   const actions = createPanelActions(state, deps.deploymentVolumes, syncPanelQuery);
 
   watch(
-    () => [route.query.job?.toString(), route.query.volume?.toString()] as const,
-    ([job, volume]) => {
+    () =>
+      [
+        route.query.job?.toString(),
+        route.query.view?.toString() as JobPanelView | undefined,
+        route.query.volume?.toString(),
+      ] as const,
+    ([job, view, volume]) => {
       state.panelJob.value = job ?? "";
+      if (view && PANEL_VIEWS.includes(view)) state.panelView.value = view;
       if (!state.panelJob.value) state.panelAutoConnect.value = "";
       state.panelVolumeName.value = state.panelJob.value ? "" : (volume ?? "");
     },

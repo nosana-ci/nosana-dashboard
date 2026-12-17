@@ -325,7 +325,9 @@
             "
             :auto-connect-op="autoConnectOp"
             :show-logs="!isPanel"
+            :can-open-files="isPanel"
             :deployment-endpoints="deploymentEndpoints"
+            @open-files="emit('view', 'files', $event)"
           />
         </div>
       </div>
@@ -559,10 +561,8 @@ interface Props {
 
 const props = defineProps<Props>();
 const emit = defineEmits<{
-  /** Panel mode: what the Chat tab shows, null for no tab. */
   chat: [status: LlmChatStatus | null];
-  /** Panel mode: switch the panel to another view. */
-  view: [view: "logs"];
+  view: [view: "logs" | "files", opId?: string];
 }>();
 const { nosana } = useKit();
 const { userBalances } = useNosanaWallet();
