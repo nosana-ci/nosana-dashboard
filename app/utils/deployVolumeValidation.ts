@@ -1,5 +1,10 @@
 import type { JobDefinition } from "@nosana/kit";
-import type { DeployVolume, S3Provider, VolumeKind } from "./deployVolumes";
+import type {
+  DeployVolume,
+  S3Provider,
+  S3VolumeForm,
+  VolumeKind,
+} from "./deployVolumes";
 
 export const VOLUME_NAME_MAX_LENGTH = 64;
 const VOLUME_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
@@ -193,6 +198,28 @@ function countMountsPerOpDest(
   return counts;
 }
 
+export interface S3FieldErrors {
+  bucket?: string;
+  url?: string;
+  region?: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+}
+
+/** Validates S3 volume fields against the shared `@nosana/kit` and node rclone rules. */
+export function validateS3VolumeForm(s3: S3VolumeForm): S3FieldErrors {
+  return {
+    bucket: validateS3Bucket(s3.bucket),
+    url: validateS3EndpointUrl(s3.url, s3.provider),
+    region: s3.provider === "r2" ? undefined : validateS3Region(s3.region),
+    accessKeyId: validateS3Credential(s3.accessKeyId, "Access Key ID"),
+    secretAccessKey: validateS3Credential(
+      s3.secretAccessKey,
+      "Secret Access Key",
+    ),
+  };
+}
+
 function validateSingleVolume(
   volume: DeployVolume,
   nameCounts: Map<string, number>,
@@ -214,20 +241,7 @@ function validateSingleVolume(
   };
 
   if (volume.kind === "s3") {
-    errors.bucket = validateS3Bucket(volume.s3.bucket);
-    errors.url = validateS3EndpointUrl(volume.s3.url, volume.s3.provider);
-    errors.region =
-      volume.s3.provider === "r2"
-        ? undefined
-        : validateS3Region(volume.s3.region);
-    errors.accessKeyId = validateS3Credential(
-      volume.s3.accessKeyId,
-      "Access Key ID",
-    );
-    errors.secretAccessKey = validateS3Credential(
-      volume.s3.secretAccessKey,
-      "Secret Access Key",
-    );
+    Object.assign(errors, validateS3VolumeForm(volume.s3));
   }
 
   return errors;
