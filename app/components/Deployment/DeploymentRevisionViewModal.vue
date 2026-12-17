@@ -15,9 +15,9 @@
         ></button>
       </header>
       <section class="modal-card-body has-min-height-500">
-        <div v-if="revision.job_definition" class="json-editor-container">
+        <div v-if="formattedJobDefinition" class="json-editor-container">
           <CommonJsonEditor
-            v-model="revision.job_definition"
+            :modelValue="formattedJobDefinition"
             :readOnly="true"
           />
         </div>
@@ -35,7 +35,9 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{
+import { formatDeploymentJobDefinition } from "~/utils/formatDeploymentJobDefinition";
+
+const props = defineProps<{
   modelValue: boolean;
   revision: any;
 }>();
@@ -43,4 +45,10 @@ defineProps<{
 defineEmits<{
   "update:modelValue": [value: boolean];
 }>();
+
+const formattedJobDefinition = computed(() =>
+  props.revision?.job_definition
+    ? formatDeploymentJobDefinition(props.revision.job_definition)
+    : null,
+);
 </script>
