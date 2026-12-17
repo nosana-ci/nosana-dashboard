@@ -95,7 +95,6 @@
           v-model:strategy="strategy"
           v-model:schedule="schedule"
           v-model:ssh-public-keys="sshPublicKeys"
-          :hide-simple-extend="isSpareCapacityOnly"
           @update:job-definition="setStorageJobDefinition"
           @storage-error="storageError = $event"
           @ssh-error="sshError = $event"
@@ -161,6 +160,10 @@ import {
   MIN_TIMEOUT_HOURS,
   MIN_INFINITE_TIMEOUT_HOURS,
 } from "~/composables/useTimeoutConstants";
+import {
+  deploymentBillingHours,
+  formatDeploymentStrategy,
+} from "~/utils/deploymentStrategy";
 import { trackPixelEvent } from "~/utils/analytics";
 import {
   formatPriceRange,
@@ -287,17 +290,13 @@ const requiredVramGb = computed(() => {
 });
 const selectedTemplate = ref<Template | null>(null);
 
-const INFINITE_TIMEOUT = 6;
-// How a deployment runs unless changed: the initial values, what the summary
-// marks as changed, and what Reset puts back.
+// How a deployment runs unless changed: always on, runs until stopped.
 const RECOMMENDED_RUN: {
   replicas: number;
   strategy: DeploymentStrategy;
-  timeout: number;
-} = { replicas: 1, strategy: "INFINITE", timeout: INFINITE_TIMEOUT };
-const DEFAULT_TIMEOUT = 1;
-const timeout = ref(RECOMMENDED_RUN.timeout);
-const previousStrategyDefault = ref(INFINITE_TIMEOUT);
+  timeout: number | null;
+} = { replicas: 1, strategy: "INFINITE", timeout: null };
+const timeout = ref<number | null>(RECOMMENDED_RUN.timeout);
 const isCreatingDeployment = ref(false);
 // Set while the form is filled from an existing deployment or your own
 // definition, so the template fallback below never overwrites it.
@@ -308,9 +307,10 @@ const isRestoringState = ref(false);
 // link then still names it, but is not missing.
 const templateEdited = ref(false);
 
-// The timeout as hours, or minutes under an hour.
+// The timeout as hours, or minutes under an hour (empty when unset).
 const durationLabel = computed(() => {
   const hours = timeout.value;
+  if (hours === null) return "";
   if (hours < 1) {
     const minutes = Math.round(hours * 60);
     return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
@@ -446,22 +446,6 @@ const schedule = ref("0 0 * * *"); // Default schedule
 const preloadedDeployment = useState<Deployment | null>(
   "preloadedDeployment",
   () => null,
-);
-
-// Stateful (SIMPLE-EXTEND) has no duration field: each extension runs the
-// infinite window, so the timeout is pinned to it whenever that is picked.
-watch(
-  strategy,
-  (newStrategy) => {
-    const pinned = newStrategy === "SIMPLE-EXTEND";
-    const newDefault =
-      newStrategy === "INFINITE" || pinned ? INFINITE_TIMEOUT : DEFAULT_TIMEOUT;
-    if (pinned || timeout.value === previousStrategyDefault.value) {
-      timeout.value = newDefault;
-    }
-    previousStrategyDefault.value = newDefault;
-  },
-  { immediate: true },
 );
 
 // Balance and price state
@@ -677,13 +661,16 @@ const requiredNos = computed(() => {
   return 0;
 });
 
-// Total NOS needed for the full configured runtime (timeout is in hours),
-// mirroring the credit flow's costUSD = hourlyPrice * replicas * timeout.
-const requiredNosTotal = computed(() => requiredNos.value * timeout.value);
+// Market window is 12h when running until stopped (timeout === null);
+// scheduled and legacy finite deployments check against their configured duration.
+const billingHours = computed(() => deploymentBillingHours(timeout.value));
 
-// What the configured runtime costs in credits: every replica for the timeout.
+// Total NOS needed for the balance window, mirroring creditCostUsd.
+const requiredNosTotal = computed(() => requiredNos.value * billingHours.value);
+
+// What the balance window costs in credits: every replica across billingHours.
 const creditCostUsd = computed(
-  () => hourlyPrice.value * replicas.value * timeout.value || 0,
+  () => hourlyPrice.value * replicas.value * billingHours.value || 0,
 );
 
 // Check if user can post job based on authentication and credits
@@ -720,6 +707,16 @@ const isCreditMode = computed(() => {
 // Cloning lists the signed-in user's own deployments, so it needs either mode.
 const hasAnyAuth = computed(() => isCreditMode.value || isWalletMode.value);
 
+const requiresTimeout = computed(
+  () =>
+    strategy.value === DeploymentStrategy.SCHEDULED ||
+    strategy.value === DeploymentStrategy.SIMPLE,
+);
+
+const hasValidTimeout = computed(() =>
+  timeout.value === null ? !requiresTimeout.value : timeout.value > 0,
+);
+
 const canCreateDeployment = computed(() => {
   const basicRequirements =
     !isBanned.value &&
@@ -729,7 +726,7 @@ const canCreateDeployment = computed(() => {
     !storageError.value &&
     deploymentName.value.trim() !== "" &&
     replicas.value > 0 &&
-    timeout.value > 0 &&
+    hasValidTimeout.value &&
     !spareCapacityError.value &&
     !isCreatingDeployment.value;
 
@@ -769,19 +766,25 @@ const createDeployment = async () => {
     toast.error("Number of replicas cannot exceed 100");
     return;
   }
-  const effectiveMinTimeout =
-    strategy.value === DeploymentStrategy.INFINITE
-      ? MIN_INFINITE_TIMEOUT_HOURS
-      : MIN_TIMEOUT_HOURS;
-  if (timeout.value < effectiveMinTimeout) {
-    toast.error(
-      `Timeout must be at least ${effectiveMinTimeout} hour${effectiveMinTimeout === 1 ? "" : "s"}`,
-    );
+  if (requiresTimeout.value && timeout.value === null) {
+    toast.error("Run duration is required for scheduled deployments");
     return;
   }
-  if (timeout.value > MAX_TIMEOUT_HOURS) {
-    toast.error(`Timeout cannot exceed ${MAX_TIMEOUT_HOURS} hours`);
-    return;
+  if (timeout.value !== null) {
+    const effectiveMinTimeout =
+      strategy.value === DeploymentStrategy.INFINITE
+        ? MIN_INFINITE_TIMEOUT_HOURS
+        : MIN_TIMEOUT_HOURS;
+    if (timeout.value < effectiveMinTimeout) {
+      toast.error(
+        `Timeout must be at least ${effectiveMinTimeout} hour${effectiveMinTimeout === 1 ? "" : "s"}`,
+      );
+      return;
+    }
+    if (timeout.value > MAX_TIMEOUT_HOURS) {
+      toast.error(`Timeout cannot exceed ${MAX_TIMEOUT_HOURS} hours`);
+      return;
+    }
   }
   if (!jobDefinition.value) {
     toast.error("Job definition is required");
@@ -814,7 +817,7 @@ const createDeployment = async () => {
     const deployment = (await nosana.value.api.deployments.create({
       name: deploymentName.value.trim(),
       replicas: replicas.value,
-      timeout: Math.floor(timeout.value * 60),
+      timeout: timeout.value === null ? null : Math.floor(timeout.value * 60),
       strategy: strategy.value,
       ...(strategy.value === DeploymentStrategy.SCHEDULED
         ? { schedule: schedule.value }
@@ -862,15 +865,6 @@ const createDeployment = async () => {
   } finally {
     isCreatingDeployment.value = false;
     loading.value = false;
-  }
-};
-
-const enforceTimeoutMin = () => {
-  const numValue = parseFloat(timeout.value as any) || 0;
-  if (numValue < MIN_TIMEOUT_HOURS) {
-    toast.error(`Timeout must be at least ${MIN_TIMEOUT_HOURS} hours`);
-  } else if (numValue > MAX_TIMEOUT_HOURS) {
-    toast.error(`Timeout cannot exceed ${MAX_TIMEOUT_HOURS} hours`);
   }
 };
 
@@ -923,7 +917,9 @@ const restoreDraftIfNeeded = () => {
     }
     if (draft.deploymentName) deploymentName.value = draft.deploymentName;
     if (typeof draft.replicas === "number") replicas.value = draft.replicas;
-    if (typeof draft.timeout === "number") timeout.value = draft.timeout;
+    if (typeof draft.timeout === "number" || draft.timeout === null) {
+      timeout.value = draft.timeout;
+    }
     if (draft.strategy) strategy.value = draft.strategy as DeploymentStrategy;
     if (draft.schedule) schedule.value = draft.schedule;
     if (Array.isArray(draft.sshPublicKeys)) {
@@ -957,14 +953,9 @@ const handleLoginClick = () => {
 const hourlyCost = computed(() =>
   formatPriceRange(selectedPrice.value ?? { min: 0, max: 0 }, replicas.value),
 );
-const STRATEGY_NAMES: Record<DeploymentStrategy, string> = {
-  SIMPLE: "Run once",
-  "SIMPLE-EXTEND": "Stateful",
-  SCHEDULED: "Scheduled",
-  INFINITE: "Stateless",
-};
-// "6-hour rotation", "extends every 6 hours", "2 hours per run".
+// "Runs until Stopped", "2 hours per run", or legacy finite window.
 const strategyWindow = computed(() => {
+  if (timeout.value === null) return "Runs until Stopped";
   const hourly = Number.isInteger(timeout.value)
     ? `${timeout.value}-hour`
     : durationLabel.value;
@@ -974,10 +965,10 @@ const strategyWindow = computed(() => {
   if (strategy.value === "SCHEDULED") return `${durationLabel.value} per run`;
   return `runs ${durationLabel.value}`;
 });
-// "1 replica · Stateless · 6-hour rotation": how it runs, for the summary.
+// "1 replica · Always on · Runs until Stopped": how it runs, for the summary.
 const runsSummary = computed(
   () =>
-    `${replicasLabel.value} · ${STRATEGY_NAMES[strategy.value]} · ${strategyWindow.value}`,
+    `${replicasLabel.value} · ${formatDeploymentStrategy(strategy.value)} · ${strategyWindow.value}`,
 );
 // The one-click button on the template page: what it does depends on who is
 // deploying and whether their balance covers it.
@@ -1014,7 +1005,7 @@ const deployAction = computed(() => {
 });
 
 // What differs from the recommended setup, marked in the summary: the
-// recommended GPU alone, no host requirements, one stateless replica.
+// recommended GPU alone, no host requirements, one always-on replica.
 const setupChanges = computed(() => ({
   gpu:
     Boolean(selectedGpus.value.length && recommendedGpu.value) &&
@@ -1460,11 +1451,8 @@ const cloneDeployment = async (
     if (deployment.replicas) replicas.value = deployment.replicas;
     if (deployment.strategy) strategy.value = deployment.strategy;
     if (deployment.schedule) schedule.value = deployment.schedule;
-
-    // Changing the strategy re-applies its default timeout, so wait for that
-    // before restoring the clone's own timeout (stored in minutes, shown in hours).
-    await nextTick();
-    if (deployment.timeout) timeout.value = deployment.timeout / 60;
+    timeout.value =
+      deployment.timeout != null ? deployment.timeout / 60 : null;
 
     // Its GPUs; one made before GPUs were requirements (or a ?market= link)
     // names a market, whose GPUs it gets.

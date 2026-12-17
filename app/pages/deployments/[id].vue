@@ -119,6 +119,12 @@
             <div v-if="activeTab === 'configuration'" class="tab-pane">
               <DeploymentSshKeys :deployment-id="deployment.id" />
 
+              <DeploymentVolumes
+                v-if="deploymentVolumes.length"
+                :volumes="deploymentVolumes"
+                :confidential="Boolean(deployment.confidential)"
+              />
+
               <DeploymentJobDefinitionEditor
                 ref="jobDefEditorComponent"
                 :jobDefinitionModel="jobDefinitionModel"
@@ -190,7 +196,11 @@
         <DeploymentTimeoutModal
           v-model="showTimeoutModal"
           v-model:timeoutHours="newTimeoutHours"
-          :currentTimeoutDisplay="(deployment.timeout / 60).toFixed(2)"
+          :currentTimeoutDisplay="
+            deployment.timeout != null
+              ? `${(deployment.timeout / 60).toFixed(2)}h`
+              : 'Runs until Stopped'
+          "
           :actionLoading="actionLoading"
           @confirm="updateJobTimeout()"
         />
@@ -254,6 +264,7 @@ import { warmJobHeaders } from "~/utils/kitJobAccess";
 import { NULL_ADDRESS } from "~/utils/solana";
 import { useLlmEndpoint } from "~/composables/jobs/useLlmEndpoint";
 import { chatKeyStorageKey } from "~/utils/llmChat";
+import { extractDeployVolumes } from "~/utils/deployVolumes";
 import ModelChat from "~/components/Common/ModelChat.vue";
 
 // --- Auth setup ---
@@ -814,6 +825,11 @@ watch(
   activeTab,
   (tab) => tab === "chat" && deploymentChat.recheck(),
   { immediate: true },
+);
+
+// Configured volumes on the active revision, shown under Configuration when present.
+const deploymentVolumes = computed(() =>
+  extractDeployVolumes(jobDefinitionModel.value),
 );
 
 // The Chat tab is there only when the definition serves a chat model.

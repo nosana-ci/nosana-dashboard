@@ -375,7 +375,7 @@ const props = defineProps<{
   storage?: Array<{ key: string; text: string }>;
   /** Of the GPUs' free hosts, those every requirement matches; null while unknown. */
   qualifying: number | null;
-  /** "1 replica · Stateless · 6-hour rotation": how it runs. */
+  /** "1 replica · Always on · Runs until Stopped": how it runs. */
   runs: string;
   /** What differs from the recommended setup, marked in the summary. */
   changes: { gpu: boolean; runs: boolean };

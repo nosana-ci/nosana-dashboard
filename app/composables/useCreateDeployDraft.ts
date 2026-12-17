@@ -12,7 +12,7 @@ export interface CreateDeployDraft {
   jobDefinition: JobDefinition | null;
   deploymentName: string;
   replicas: number;
-  timeout: number;
+  timeout: number | null;
   strategy: string;
   schedule: string;
   sshPublicKeys: string[];

@@ -14,9 +14,9 @@
             <p class="modal-card-title title is-5 mb-0">Update Timeout</p>
             <p class="has-text-grey is-size-7">
               Currently
-              <span class="has-text-weight-semibold"
-                >{{ currentTimeoutDisplay }}h</span
-              >
+              <span class="has-text-weight-semibold">{{
+                currentTimeoutDisplay
+              }}</span>
             </p>
           </div>
         </div>
@@ -33,7 +33,7 @@
               :value="timeoutHours"
               min="0.0167"
               step="0.1"
-              :placeholder="currentTimeoutDisplay"
+              placeholder="1"
               @input="
                 $emit(
                   'update:timeoutHours',
