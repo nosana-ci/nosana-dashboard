@@ -100,17 +100,7 @@
         <dl v-if="volume.kind === 's3'" class="vol-meta">
           <div class="vol-meta-item">
             <dt>Bucket</dt>
-            <dd class="is-family-monospace">
-              <span>{{ volume.s3.bucket || "—" }}</span>
-              <button
-                v-if="volume.s3.bucket"
-                type="button"
-                class="vol-inline-btn"
-                @click="copyValue(`${volume.id}:bucket`, volume.s3.bucket)"
-              >
-                {{ copiedKey === `${volume.id}:bucket` ? "Copied" : "Copy" }}
-              </button>
-            </dd>
+            <dd class="is-family-monospace">{{ volume.s3.bucket || "—" }}</dd>
           </div>
 
           <div v-if="volume.s3.url" class="vol-meta-item">
