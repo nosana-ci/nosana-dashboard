@@ -19,12 +19,15 @@ const {
   resolveTimeoutUpdate,
 } = await import("../app/utils/deploymentStrategy.ts");
 
-test("formatDeploymentStrategy maps INFINITE to Always on and preserves legacy strategies", () => {
+test("formatDeploymentStrategy maps open-ended INFINITE to Always on and timed INFINITE to Infinite", () => {
   assert.equal(formatDeploymentStrategy("INFINITE"), "Always on");
-  assert.equal(formatDeploymentStrategy("infinite"), "Always on");
-  assert.equal(formatDeploymentStrategy("SCHEDULED"), "Scheduled");
-  assert.equal(formatDeploymentStrategy("SIMPLE-EXTEND"), "Simple extend");
-  assert.equal(formatDeploymentStrategy("SIMPLE"), "Run once");
+  assert.equal(formatDeploymentStrategy("INFINITE", null), "Always on");
+  assert.equal(formatDeploymentStrategy("infinite", undefined), "Always on");
+  assert.equal(formatDeploymentStrategy("INFINITE", 360), "Infinite");
+  assert.equal(formatDeploymentStrategy("infinite", 60), "Infinite");
+  assert.equal(formatDeploymentStrategy("SCHEDULED", 60), "Scheduled");
+  assert.equal(formatDeploymentStrategy("SIMPLE-EXTEND", 60), "Simple extend");
+  assert.equal(formatDeploymentStrategy("SIMPLE", 60), "Run once");
   assert.equal(formatDeploymentStrategy(null), "-");
   assert.equal(formatDeploymentStrategy(undefined), "-");
 });

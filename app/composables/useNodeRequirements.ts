@@ -507,7 +507,7 @@ type Targeting = {
 
 /**
  * A deployment's "Runs on" cell: `main` names the pinned market, the GPUs, or
- * "Any GPU"; `sub` lists its other requirements, or "No requirements".
+ * "Any GPU"; `sub` lists its other requirements (empty when none are set).
  */
 export interface RunsOn {
   main: string;
@@ -521,7 +521,7 @@ export interface RunsOn {
 /** The requirements besides the GPUs: "RAM ≥ 64 GB · CUDA ≥ 12.8"; a list reads "NL / DE". */
 function otherRequirementsText(requirements: DeploymentRequirements | null | undefined): string {
   return Object.entries(requirements ?? {})
-    .filter(([key]) => key !== GPU_KEY)
+    .filter(([key, value]) => key !== GPU_KEY && value != null && (!Array.isArray(value) || value.length > 0))
     .map(([key, value]) =>
       (Array.isArray(value) ? value : [value])
         .map((entry) => requirementChipText(key, entry))
@@ -539,7 +539,7 @@ export function describeRunsOn(
   deployment: Targeting,
   marketName: (address: string) => string,
 ): RunsOn {
-  const sub = otherRequirementsText(deployment.requirements) || "No requirements";
+  const sub = otherRequirementsText(deployment.requirements);
   if (deployment.market) {
     return { main: marketName(deployment.market), tag: "Market", sub };
   }

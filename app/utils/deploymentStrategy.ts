@@ -8,12 +8,20 @@ const STRATEGY_LABELS: Record<string, string> = {
   SIMPLE: "Run once",
 };
 
-/** Human-readable strategy label shared by the create summary and detail view. */
+/**
+ * Human-readable strategy label shared by the create summary and detail view.
+ * `INFINITE` reads "Always on" when open-ended (`timeout == null`) and "Infinite"
+ * when a legacy finite timeout is configured.
+ */
 export function formatDeploymentStrategy(
   strategy: string | undefined | null,
+  timeout?: number | null,
 ): string {
   if (!strategy) return "-";
   const normalized = strategy.toUpperCase();
+  if (normalized === "INFINITE") {
+    return timeout != null ? "Infinite" : "Always on";
+  }
   if (normalized in STRATEGY_LABELS) return STRATEGY_LABELS[normalized]!;
   return strategy
     .toLowerCase()

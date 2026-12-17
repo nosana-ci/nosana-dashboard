@@ -212,7 +212,7 @@ const hasLegacyRuntime = computed(
     (props.strategy !== "INFINITE" || props.timeout !== null),
 );
 const legacyRuntimeSummary = computed(() => {
-  const strategyLabel = formatDeploymentStrategy(props.strategy);
+  const strategyLabel = formatDeploymentStrategy(props.strategy, props.timeout);
   if (props.timeout === null) return strategyLabel;
   const timeoutLabel = formatDeploymentTimeout(Math.round(props.timeout * 60));
   return `${strategyLabel} · ${timeoutLabel}`;

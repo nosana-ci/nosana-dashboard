@@ -6,14 +6,14 @@
       }}</CommonHoverTip>
       <span v-if="value.tag" class="runs-on-tag">{{ value.tag }}</span>
     </span>
-    <span class="runs-on-sub">{{ value.sub }}</span>
+    <span v-if="value.sub" class="runs-on-sub">{{ value.sub }}</span>
   </span>
 </template>
 
 <script setup lang="ts">
 import type { RunsOn } from "~/composables/useNodeRequirements";
 
-/** A deployment's "Runs on" cell: the market, its GPUs or "Any GPU", with its other requirements (or "No requirements") under it. */
+/** A deployment's "Runs on" cell: the market, its GPUs or "Any GPU", with its other requirements under it when set. */
 defineProps<{ value: RunsOn }>();
 </script>
 
