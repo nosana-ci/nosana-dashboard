@@ -49,6 +49,7 @@
               type="button"
               class="schedule-toggle"
               role="switch"
+              aria-label="Run on a schedule"
               :aria-checked="isScheduled"
               @click="toggleScheduled"
             >
@@ -121,6 +122,19 @@
                 </div>
               </div>
             </div>
+            <div v-if="hasLegacyRuntime" class="legacy-runtime-note">
+              <span>
+                Inherited from clone:
+                <strong>{{ legacyRuntimeSummary }}</strong>
+              </span>
+              <button
+                type="button"
+                class="legacy-runtime-reset"
+                @click="switchToAlwaysOn"
+              >
+                Switch to always on
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -153,6 +167,10 @@ import {
   MIN_TIMEOUT_HOURS,
 } from "~/composables/useTimeoutConstants";
 import { parseCronExpression } from "~/utils/parseCronExpression";
+import {
+  formatDeploymentStrategy,
+  formatDeploymentTimeout,
+} from "~/utils/deploymentStrategy";
 
 const props = defineProps<{
   jobDefinition: JobDefinition | null;
@@ -188,11 +206,26 @@ const SCHEDULE_EXAMPLES = [
 ];
 
 const isScheduled = computed(() => props.strategy === "SCHEDULED");
+const hasLegacyRuntime = computed(
+  () =>
+    !isScheduled.value &&
+    (props.strategy !== "INFINITE" || props.timeout !== null),
+);
+const legacyRuntimeSummary = computed(() => {
+  const strategyLabel = formatDeploymentStrategy(props.strategy);
+  if (props.timeout === null) return strategyLabel;
+  const timeoutLabel = formatDeploymentTimeout(Math.round(props.timeout * 60));
+  return `${strategyLabel} · ${timeoutLabel}`;
+});
+
+const switchToAlwaysOn = () => {
+  emit("update:strategy", "INFINITE");
+  emit("update:timeout", null);
+};
 
 const toggleScheduled = () => {
   if (isScheduled.value) {
-    emit("update:strategy", "INFINITE");
-    emit("update:timeout", null);
+    switchToAlwaysOn();
     return;
   }
   emit("update:strategy", "SCHEDULED");
@@ -443,6 +476,17 @@ const handleDurationBlur = () => {
   &.is-active { border-color: $secondary; background: rgba($secondary, 0.1); color: $secondary-text; }
 }
 
+.legacy-runtime-note {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
+  padding: 0.55rem 0.95rem; border-top: 1px solid $border-soft; font-size: 0.78rem; color: $text-muted;
+  strong { color: $text; }
+}
+.legacy-runtime-reset {
+  border: 1px solid $border-soft; border-radius: 6px; background: $white; color: $text;
+  padding: 2px 8px; font-family: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer;
+  &:hover { border-color: $secondary; }
+}
+
 html.dark-mode {
   .stepper-button, .stepper-input, .settings-heading, .schedule-card.is-picked .schedule-toggle-label { color: $white; }
   .schedule-toggle-label, .schedule-fields .help { color: #8a948a; }
@@ -476,5 +520,7 @@ html.dark-mode {
     &:hover { border-color: $secondary; color: $white; }
     &.is-active { background: rgba($secondary, 0.12); border-color: $secondary; color: $secondary; }
   }
+  .legacy-runtime-note { border-top-color: rgba($white, 0.1); color: #8a948a; strong { color: $white; } }
+  .legacy-runtime-reset { background: rgba($white, 0.06); border-color: rgba($white, 0.14); color: $white; }
 }
 </style>

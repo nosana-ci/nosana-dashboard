@@ -76,6 +76,7 @@ import {
   formatDeploymentTimeout,
 } from "~/utils/deploymentStrategy";
 import { parseCronExpression } from "~/utils/parseCronExpression";
+import { GPU_KEY } from "~/composables/useNodeRequirements";
 import { truncateMiddle } from "~/utils/solana";
 
 const props = defineProps<{
@@ -100,7 +101,7 @@ const { describe: describeTargeting } = useRunsOn();
 const runsOn = computed(() => describeTargeting(props.deployment));
 const hasOtherRequirements = computed(() =>
   Object.keys(props.deployment?.requirements ?? {}).some(
-    (key) => key !== "name",
+    (key) => key !== GPU_KEY,
   ),
 );
 

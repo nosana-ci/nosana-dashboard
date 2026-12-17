@@ -194,6 +194,7 @@ import DeploymentStatusPill from "~/components/Deployment/DeploymentStatusPill.v
 import JobGpuName from "~/components/Deployment/JobGpuName.vue";
 import { truncateMiddle } from "~/utils/solana";
 import { formatTimeAgo } from "~/utils/relativeTime";
+import { useBodyScrollLock } from "~/composables/useBodyScrollLock";
 import type { LlmChatStatus } from "~/composables/jobs/useLlmEndpoint";
 
 export type JobPanelView =
@@ -323,13 +324,15 @@ watch(
 );
 
 // Open: lock the page behind, focus the close control; Esc closes.
+const isPanelOpen = computed(() => Boolean(props.job));
+useBodyScrollLock(isPanelOpen);
+
 const onKeydown = (event: KeyboardEvent) => {
   if (event.key === "Escape") emit("close");
 };
 watch(
-  () => !!props.job,
+  isPanelOpen,
   async (open) => {
-    document.documentElement.style.overflow = open ? "hidden" : "";
     if (open) {
       document.addEventListener("keydown", onKeydown);
       await nextTick();
@@ -341,7 +344,6 @@ watch(
   { immediate: true },
 );
 onBeforeUnmount(() => {
-  document.documentElement.style.overflow = "";
   document.removeEventListener("keydown", onKeydown);
 });
 </script>

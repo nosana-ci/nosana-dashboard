@@ -53,6 +53,7 @@ export function useDeploymentJobDefinition(deps: DeploymentJobDefinitionDeps) {
     )?.ipfs_definition_hash;
     if (!ipfsHash) {
       jobDefinitionModel.value = null;
+      originalDefinition.value = null;
       return;
     }
 
@@ -69,6 +70,7 @@ export function useDeploymentJobDefinition(deps: DeploymentJobDefinitionDeps) {
     } catch (err: any) {
       console.error("Error loading job definition:", err);
       jobDefinitionModel.value = null;
+      originalDefinition.value = null;
     } finally {
       loadingJobDefinition.value = false;
     }

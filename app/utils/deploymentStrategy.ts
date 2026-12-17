@@ -1,4 +1,5 @@
-import { MARKET_WINDOW_HOURS } from "../composables/useTimeoutConstants";
+/** Market timeout window used to check pre-deploy funds for open-ended (`timeout: null`) deployments. */
+export const MARKET_WINDOW_HOURS = 12;
 
 const STRATEGY_LABELS: Record<string, string> = {
   INFINITE: "Always on",
