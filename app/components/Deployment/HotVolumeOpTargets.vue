@@ -83,6 +83,30 @@
       </li>
     </ul>
 
+    <div v-if="eligibleOps.length" class="hv-cover-note" role="note">
+      <span class="hv-cover-note-icon" aria-hidden="true">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+        </svg>
+      </span>
+      <div class="hv-cover-note-text">
+        <strong>Anything already at the mount path is replaced</strong>
+        <span>
+          While the volume is mounted, the running container sees the bucket's
+          contents there instead of its own files and, unless the mount is
+          read-only, anything written there goes to the bucket. The container's
+          files are hidden, not deleted, and come back when you unmount.
+        </span>
+      </div>
+    </div>
+
     <p v-if="opsError" class="hv-op-err mt-2" role="alert">{{ opsError }}</p>
   </div>
 </template>
@@ -182,12 +206,29 @@ const toggleReadonly = (opId: string) => {
   &:disabled { opacity: 0.55; cursor: default; }
 }
 .hv-op-err { margin: 0; font-size: 0.76rem; color: $danger; }
+.hv-cover-note {
+  display: flex; align-items: flex-start; gap: 0.65rem; padding: 0.65rem 0.8rem;
+  border-radius: 10px; border: 1px solid rgba(#ffb547, 0.5);
+  background: linear-gradient(90deg, rgba(#ffb547, 0.14), rgba(#ffb547, 0.04) 60%);
+}
+.hv-cover-note-icon {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 50%; color: #b7791f; background: rgba(#ffb547, 0.18);
+  svg { width: 15px; height: 15px; }
+}
+.hv-cover-note-text {
+  display: flex; flex-direction: column; gap: 0.15rem; min-width: 0;
+  strong { font-size: 0.8rem; color: $text; }
+  span { font-size: 0.75rem; color: $text-muted; }
+}
 html.dark-mode {
   .hv-ops-label, .hv-op-check { color: $white; }
   .hv-ops-hint { color: #8a948a; code { background: rgba($white, 0.08); color: #e8f0e8; } }
   .hv-op-row { background: rgba($white, 0.04); border-color: rgba($white, 0.1); }
   .hv-op-image { color: #8a948a; }
   .hv-op-ineligible { color: #f6c453; }
+  .hv-cover-note-icon { color: #f6c453; }
+  .hv-cover-note-text { strong { color: $white; } span { color: #b4beb4; } }
   .hv-target-wrap { background: rgba($white, 0.05); border-color: rgba($white, 0.12); }
   .hv-target-prefix { background: rgba($white, 0.05); border-color: rgba($white, 0.1); color: #8a948a; }
   .hv-target-input { color: $white; }
