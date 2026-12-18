@@ -79,6 +79,7 @@
         <DeployRequirementsSelection
           v-model="selectedGpus"
           v-model:requirements="advancedRequirements"
+          :requirement-defaults="requirementDefaults"
           :recommended-gpu="
             selectedTemplate ? (recommendedGpu?.name ?? null) : null
           "
@@ -165,6 +166,7 @@ import {
   formatDeploymentStrategy,
 } from "~/utils/deploymentStrategy";
 import { trackPixelEvent } from "~/utils/analytics";
+import { useJobRequirements } from "~/composables/useJobRequirements";
 import {
   formatPriceRange,
   gpuFitsVram,
@@ -178,7 +180,6 @@ import {
   useGpuListings,
   withGpus,
   type MatchingHosts,
-  type Requirements,
 } from "~/composables/useNodeRequirements";
 
 // Setup composables
@@ -279,11 +280,14 @@ const clonedMarketAddress = ref<string | null>(null);
 // The GPUs the deployment may run on: each job goes to the cheapest premium
 // market with a host free that has one of them.
 const selectedGpus = ref<string[]>([]);
-// The host requirements beyond the GPUs, which narrow their hosts.
-const advancedRequirements = ref<Requirements>({});
-// The GPUs' hosts: every one, those free now, and those the requirements match.
+const jobDefinition = ref<JobDefinition | null>(null);
+const {
+  requirements: advancedRequirements,
+  defaults: requirementDefaults,
+  changed: requirementsChanged,
+  reset: resetRequirements,
+} = useJobRequirements(jobDefinition);
 const advancedMatching = ref<MatchingHosts | null>(null);
-// The VRAM the job definition asks for, so the card can dim GPUs below it.
 const requiredVramGb = computed(() => {
   const vramMb = requiredVramMb(jobDefinition.value);
   return vramMb === null ? null : Math.ceil(vramMb / 1024);
@@ -466,8 +470,6 @@ const { data: stats } = await useAPI("/stats");
 
 const nosApiPrice = computed(() => stats.value?.price || 0);
 
-// Job definition - will be populated when PyTorch template loads
-const jobDefinition = ref<JobDefinition | null>(null);
 // What the job still needs before it can deploy, as the deploy button's
 // label: every operation an id, every container an image.
 const jobBlocker = computed(() => {
@@ -887,9 +889,9 @@ const restoreDraftIfNeeded = () => {
   const draft = takeDraft();
   if (!draft) return;
 
-  // An explicit ?template= deep link always wins over a stale draft
-  const hasTemplateQuery = Boolean(route.query.template);
-  // ...and so does a ?quickstart= link, unless the draft is that quick start
+  // A link to a different workload must keep its own hardware defaults.
+  const draftId = draft.selectedTemplate?.id;
+  if (route.query.template && selectedTemplate.value?.id !== draftId) return;
   const linkedQuickStart = parseQuickStartQuery(route.query);
   const draftQuickStart = draft.selectedTemplate?.quickStart;
   const otherQuickStart =
@@ -900,15 +902,15 @@ const restoreDraftIfNeeded = () => {
       quickStartId(draftQuickStart) === quickStartId(linkedQuickStart)
     );
 
+  if (otherQuickStart) return;
   isRestoringState.value = true;
   try {
-    if (!hasTemplateQuery && !otherQuickStart) {
+    if (!route.query.template) {
       if (draft.selectedTemplate)
         selectedTemplate.value = draft.selectedTemplate;
       if (draft.jobDefinition) {
         jobDefinition.value = draft.jobDefinition;
-        // Back from logging in: the workload's page, with the template in
-        // the address so a reload lands back on it.
+        // Keep the workload in the address after signing in.
         if (draft.selectedTemplate?.quickStart)
           applyQuickStart(draft.selectedTemplate);
         else if (draft.selectedTemplate) applyTemplate(draft.selectedTemplate);
@@ -1004,9 +1006,8 @@ const deployAction = computed(() => {
   };
 });
 
-// What differs from the recommended setup, marked in the summary: the
-// recommended GPU alone, no host requirements, one always-on replica.
 const setupChanges = computed(() => ({
+  requirements: requirementsChanged.value,
   gpu:
     Boolean(selectedGpus.value.length && recommendedGpu.value) &&
     (selectedGpus.value.length !== 1 ||
@@ -1016,17 +1017,15 @@ const setupChanges = computed(() => ({
     strategy.value !== RECOMMENDED_RUN.strategy ||
     timeout.value !== RECOMMENDED_RUN.timeout,
 }));
-// Back to all of it, so Deploy now is the one click again.
 const resetToRecommended = () => {
   const recommended = recommendedGpu.value?.name ?? null;
   defaultedGpu.value = recommended;
   selectedGpus.value = recommended ? [recommended] : [];
-  advancedRequirements.value = {};
+  resetRequirements();
   replicas.value = RECOMMENDED_RUN.replicas;
   strategy.value = RECOMMENDED_RUN.strategy;
   timeout.value = RECOMMENDED_RUN.timeout;
 };
-// The requirements beyond the GPU, as the summary's chips.
 const requirementChips = computed(() =>
   listRequirementChips(advancedRequirements.value),
 );
@@ -1198,7 +1197,8 @@ onMounted(async () => {
       },
     );
   } else {
-    // Restore a persisted draft
+    // Apply saved overrides after the linked template supplies its defaults.
+    if (route.query.template) await until(loadingGroupedTemplates).toBe(false);
     restoreDraftIfNeeded();
   }
   // A quick start, reloaded without a draft: rebuild it from the address.

@@ -360,8 +360,8 @@ import {
 interface Props {
   /** The chosen GPUs' names: the deployment runs on any of them. */
   modelValue: string[];
-  /** The host requirements beyond the GPUs, which narrow their hosts. */
   requirements: Requirements;
+  requirementDefaults?: Requirements;
   /** The VRAM the job definition asks for; GPUs below it are hidden. */
   requiredVramGb: number | null;
   /** The GPU the page defaults to, labelled and listed first. */
@@ -674,11 +674,11 @@ const {
 );
 const metrics = computed(() => options.value?.metrics ?? []);
 
-// A restored draft may ask for what no host reports: drop that.
 watch(options, (next) => {
   if (!next) return;
-  const kept = keepSupportedRequirements(props.requirements, next);
-  if (Object.keys(kept).length !== Object.keys(props.requirements).length) {
+  const { requirements, requirementDefaults: defaults } = props;
+  const kept = keepSupportedRequirements(requirements, next, defaults);
+  if (Object.keys(kept).length !== totalRequirementCount.value) {
     emit("update:requirements", kept);
   }
 });

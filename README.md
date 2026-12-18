@@ -22,6 +22,29 @@ npm run generate
 npx http-server .output/public
 ```
 
+## Job template hardware requirements
+
+Set host requirements in the job definition of a template or variant. For
+example, this requests at least 50 GB of free disk and 16 GB of RAM.
+
+```json
+{
+  "meta": {
+    "system_requirements": {
+      "disk_gb": 50,
+      "ram_gb": 16
+    }
+  }
+}
+```
+
+The deployment form uses these values for host availability and submission.
+Users can edit them or choose **Reset to recommended** to restore the template
+defaults. Use positive numbers for `disk_gb`, `ram_gb`, `logical_cores`,
+`download_mbps` and `upload_mbps`. Use a version string such as `"12.8"` for
+`cuda_driver_version` and a two-letter code such as `"NL"` for `country`.
+`vram_total_mb` still filters GPU models separately. Unknown keys are ignored.
+
 ## Devnet Development
 
 To run the dashboard against the devnet backend at `https://local.devnet.nosana.com`:

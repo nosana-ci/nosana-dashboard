@@ -378,7 +378,7 @@ const props = defineProps<{
   /** "1 replica · Always on · Runs until Stopped": how it runs. */
   runs: string;
   /** What differs from the recommended setup, marked in the summary. */
-  changes: { gpu: boolean; runs: boolean };
+  changes: { gpu: boolean; requirements: boolean; runs: boolean };
   /** "$0.28", or "$0.28–$0.90" over several GPUs: every replica's hourly price together. */
   hourlyCost: string;
   deploymentName: string;
@@ -393,7 +393,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   "select-variant": [variant: TemplateVariant];
   "edit-job": [mode: "builder" | "json"];
-  /** Back to the recommended GPU, no host requirements, default settings. */
+  /** Restore the recommended GPU, job requirements and run settings. */
   reset: [];
   "update:deploymentName": [name: string];
   deploy: [];
@@ -402,7 +402,7 @@ const emit = defineEmits<{
 }>();
 
 const isRecommended = computed(
-  () => !props.changes.gpu && !props.requirements.length && !props.changes.runs,
+  () => !Object.values(props.changes).some(Boolean),
 );
 
 const nameInput = ref<HTMLInputElement | null>(null);
