@@ -112,7 +112,8 @@
 
         <footer class="modal-card-foot">
           <p class="has-text-grey is-size-7 modal-foot-summary">
-            <template v-if="email">Signed in as {{ email }}</template>
+            <template v-if="email">Signed in as {{ email }}. </template>
+            <a href="/" class="has-text-link" @click.prevent="useAnotherAccount">Use another account</a>
           </p>
           <div class="buttons mb-0">
             <button class="button" @click="cancel">Cancel</button>
@@ -162,7 +163,7 @@ interface ClientInfo {
 }
 
 const route = useRoute();
-const { userData, isEmailVerified, checkSession } = useSuperTokens();
+const { userData, isEmailVerified, checkSession, signOut } = useSuperTokens();
 
 const status = ref<"loading" | "consent" | "working" | "error">("loading");
 const error = ref<string | null>(null);
@@ -279,6 +280,13 @@ async function authorize() {
     const e = err as { isSuperTokensGeneralError?: boolean; message?: string };
     fail(e?.isSuperTokensGeneralError ? (e.message ?? "Authorization failed.") : "Something went wrong.");
   }
+}
+
+// Signs out, then back in through the login page, which returns here to the same request.
+async function useAnotherAccount() {
+  status.value = "working";
+  await signOut().catch(() => {});
+  await navigateTo({ path: "/", query: { redirect: route.fullPath } });
 }
 
 // Denying simply abandons the flow: the third-party app receives no code.
