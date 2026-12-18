@@ -123,6 +123,7 @@ test("applyDeployVolumes writes clean top-level volumes and op.args.volumes and 
   const base = multiOpDef();
   const s3 = createDeployVolume("s3", [], listContainerOps(base));
   s3.name = "checkpoints";
+  s3.mounts = s3.mounts.map((mount) => ({ ...mount, dest: "/storage" }));
   s3.s3 = {
     provider: "aws",
     bucket: "my-bucket/runs",
@@ -170,27 +171,35 @@ test("applyDeployVolumes writes clean top-level volumes and op.args.volumes and 
   assert.equal(hasS3Volumes(cleared), false);
 });
 
-test("createDeployVolume defaults local volumes to all containers in multi-op jobs and avoids name/path collisions", () => {
+test("new volume mounts require an explicit path on every selected operation", () => {
+  const definition = multiOpDef();
+  const volume = createDeployVolume("local", [], listContainerOps(definition));
+  const errors = validateDeployVolumes([volume], definition);
+  assert.ok(errors.blocker);
+  for (const mount of volume.mounts) assert.ok(errors.byId[volume.id].mounts[mount.opId]);
+});
+
+test("createDeployVolume requires explicit mount paths for every operation and keeps names unique", () => {
   const ops = listContainerOps(multiOpDef());
   const firstLocal = createDeployVolume("local", [], ops);
   assert.equal(firstLocal.name, "local-volume");
   assert.deepEqual(
     firstLocal.mounts.map((m) => [m.opId, m.dest]),
     [
-      ["writer", "/shared"],
-      ["reader", "/shared"],
+      ["writer", ""],
+      ["reader", ""],
     ],
   );
 
   const secondLocal = createDeployVolume("local", [firstLocal], ops);
   assert.equal(secondLocal.name, "local-volume-2");
-  assert.equal(secondLocal.mounts[0].dest, "/shared-2");
+  assert.equal(secondLocal.mounts[0].dest, "");
 
   const firstS3 = createDeployVolume("s3", [firstLocal], ops);
   assert.equal(firstS3.name, "bucket-storage");
   assert.deepEqual(
     firstS3.mounts.map((m) => [m.opId, m.dest]),
-    [["writer", "/storage"]],
+    [["writer", ""]],
   );
 });
 
@@ -312,6 +321,7 @@ test("summarizeStorageChips formats configured volumes for the summary card", ()
   const base = singleOpDef();
   const s3 = createDeployVolume("s3", [], listContainerOps(base));
   s3.name = "checkpoints";
+  s3.mounts = s3.mounts.map((mount) => ({ ...mount, dest: "/storage" }));
   s3.s3 = {
     provider: "aws",
     bucket: "my-bucket",
@@ -334,10 +344,12 @@ test("applyS3Volumes and builder local-volume helpers never clobber each other",
   const base = multiOpDef();
   const local = createDeployVolume("local", [], listContainerOps(base));
   local.name = "shared-cache";
+  local.mounts = local.mounts.map((mount) => ({ ...mount, dest: "/shared" }));
   const withLocal = applyDeployVolumes(base, [local]);
 
   const s3 = createDeployVolume("s3", [local], listContainerOps(withLocal));
   s3.name = "checkpoints";
+  s3.mounts = s3.mounts.map((mount) => ({ ...mount, dest: "/storage" }));
   s3.s3 = {
     provider: "aws",
     bucket: "my-bucket",

@@ -125,9 +125,9 @@
                 :definition="originalDefinition"
                 :volumes="deploymentVolumes"
                 :confidential="Boolean(deployment.confidential)"
-                :can-manage-hot-volumes="deployment.status !== 'ARCHIVED'"
+                :can-manage-volumes="deployment.status !== 'ARCHIVED'"
                 @browse="openVolumePanel($event)"
-                @unmounted="handleHotVolumeUnmounted"
+                @unmounted="handleAttachedVolumeUnmounted"
               />
 
               <DeploymentJobDefinitionEditor
@@ -783,7 +783,7 @@ const {
   closeJobPanel,
   openVolumePanel,
   closeVolumePanel,
-  handleHotVolumeUnmounted,
+  handleAttachedVolumeUnmounted,
   setPanelView,
 } = useDeploymentPanels({ deploymentVolumes, originalDefinition });
 

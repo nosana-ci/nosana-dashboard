@@ -8,10 +8,9 @@ import { useLatestRequest } from "./useLatestRequest";
 import { getDeployment } from "~/utils/kitJobAccess";
 import type { S3VolumeForm } from "~/utils/deployVolumes";
 import {
-  resolveVolumeOps,
   summarizeVolumeJobOutcomes,
-  type HotVolumeEligibleOp,
-} from "~/utils/hotVolumes";
+  type ResolvedVolumeOp,
+} from "~/utils/attachedVolumes";
 
 function messageFromError(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -91,26 +90,27 @@ function createAddVolumeAction(
   };
 }
 
-function createUnmountVolumeAction(
+/**
+ * Keeps `volume` mounted only in `keptOps`: it is updated to those ops, or
+ * detached from the deployment when none are left. Resolves true when it
+ * was detached.
+ */
+function createKeepVolumeOpsAction(
   getVolumesApi: () => Promise<DeploymentVolumes>,
   state: VolumeState,
   sessionCredentials: Ref<Record<string, S3VolumeForm>>,
 ) {
   return async (
     volume: DeploymentVolume,
-    opId: string,
-    eligibleOps: readonly HotVolumeEligibleOp[],
+    keptOps: readonly ResolvedVolumeOp[],
   ): Promise<boolean> => {
     if (state.unmountingName.value) return false;
     state.unmountingName.value = volume.name;
     clearNotices(state);
     try {
       const api = await getVolumesApi();
-      const remaining = resolveVolumeOps(volume, eligibleOps).filter(
-        (op) => op.id !== opId,
-      );
-      if (remaining.length > 0) {
-        const result = await api.update(volume.name, { ops: remaining });
+      if (keptOps.length > 0) {
+        const result = await api.update(volume.name, { ops: [...keptOps] });
         state.volumes.value = upsertVolume(state.volumes.value, result.volume);
         applyJobOutcomes(state, result.jobs, volume.name);
         return false;
@@ -181,7 +181,7 @@ export function useDeploymentVolumes(
     state,
     sessionCredentials,
   );
-  const unmountVolumeOp = createUnmountVolumeAction(
+  const keepVolumeOps = createKeepVolumeOpsAction(
     getVolumesApi,
     state,
     sessionCredentials,
@@ -204,7 +204,7 @@ export function useDeploymentVolumes(
     sessionCredentials,
     reload,
     addVolume,
-    unmountVolumeOp,
+    keepVolumeOps,
     clearNotices: () => clearNotices(state),
   };
 }

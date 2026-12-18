@@ -158,7 +158,7 @@ function validateMountDest(
   dest: string,
   destCountsForOp: Map<string, number>,
 ): string | undefined {
-  if (!dest) return "Enter a container mount path (e.g. /storage).";
+  if (!dest) return "Enter a container mount path (e.g. /data).";
   if (!VOLUME_DEST_PATTERN.test(dest)) {
     return 'Mount path must be a non-root absolute path starting with "/".';
   }
