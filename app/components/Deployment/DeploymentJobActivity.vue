@@ -42,6 +42,7 @@
           @open="$emit('open', $event)"
           @viewLogs="$emit('viewLogs', $event)"
           @openSsh="$emit('openSsh', $event)"
+          @openFiles="$emit('openFiles', $event)"
           @openRevision="$emit('openRevision', $event)"
         />
         <div v-if="activeHasPrev || activeHasNext" class="da-foot">
@@ -122,6 +123,7 @@ defineEmits<{
   open: [jobId: string];
   viewLogs: [jobId: string];
   openSsh: [jobId: string];
+  openFiles: [jobId: string];
   openRevision: [revision: number];
   "active:prev": [];
   "active:next": [];

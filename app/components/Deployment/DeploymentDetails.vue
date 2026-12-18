@@ -23,7 +23,7 @@
             >{{ runsOn.main }}</CommonHoverTip
           >
           <span
-            v-if="hasOtherRequirements"
+            v-if="runsOn.sub"
             class="gpu-addr"
             :title="deployment.market ?? undefined"
             >{{ runsOn.sub }}</span
@@ -33,7 +33,9 @@
         <!-- Strategy -->
         <div class="stat">
           <span class="k">Strategy</span>
-          <span class="v sm">{{ formatStrategy(deployment.strategy) }}</span>
+          <span class="v sm">{{
+            formatStrategy(deployment.strategy, deployment.timeout)
+          }}</span>
           <span v-if="showStrategySub" class="s" :title="scheduleTitle"
             ><template v-if="isScheduled && scheduleHuman"
               >{{ scheduleHuman
@@ -76,7 +78,6 @@ import {
   formatDeploymentTimeout,
 } from "~/utils/deploymentStrategy";
 import { parseCronExpression } from "~/utils/parseCronExpression";
-import { GPU_KEY } from "~/composables/useNodeRequirements";
 import { truncateMiddle } from "~/utils/solana";
 
 const props = defineProps<{
@@ -99,11 +100,6 @@ const formatStrategy = formatDeploymentStrategy;
 // GPU. Sub-line appears only when host requirements beyond the GPU are set.
 const { describe: describeTargeting } = useRunsOn();
 const runsOn = computed(() => describeTargeting(props.deployment));
-const hasOtherRequirements = computed(() =>
-  Object.keys(props.deployment?.requirements ?? {}).some(
-    (key) => key !== GPU_KEY,
-  ),
-);
 
 const timeoutDisplay = computed(() =>
   props.deployment?.timeout != null

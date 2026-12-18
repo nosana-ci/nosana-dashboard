@@ -9,126 +9,16 @@
       aria-modal="true"
       :aria-labelledby="`${panelId}-title`"
     >
-      <!-- Header: the deployment page's header, for one job -->
-      <header class="jp-head">
-        <div class="jp-heading">
-          <div class="jp-title-row">
-            <!-- The GPU names the job: it is what the reader is here about,
-                 and it is the one thing the address cannot tell them. -->
-            <h2 :id="`${panelId}-title`" class="jp-title">
-              <JobGpuName :node="selected?.node" :fallback="marketLabel" />
-            </h2>
-            <DeploymentStatusPill v-if="selected" :status="selected.state" />
-          </div>
-          <p class="jp-meta">
-            <span class="is-family-monospace">{{
-              truncateMiddle(job, 8, 6)
-            }}</span>
-            <button
-              type="button"
-              class="copy-btn"
-              :class="{ 'is-copied': jobCopied }"
-              title="Copy job address"
-              @click="copyJob"
-            >
-              <svg
-                v-if="jobCopied"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.4"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M20 6 9 17l-5-5" />
-              </svg>
-              <svg
-                v-else
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="9" y="9" width="13" height="13" rx="2" />
-                <path
-                  d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
-                />
-              </svg>
-            </button>
-            <template v-if="selected">
-              <span class="jp-sep" aria-hidden="true">·</span>
-              <span>Revision {{ selected.revision ?? "-" }}</span>
-              <span class="jp-sep" aria-hidden="true">·</span>
-              <span>started {{ formatTimeAgo(selected.created_at) }}</span>
-            </template>
-            <span class="jp-sep" aria-hidden="true">·</span>
-            <a
-              :href="`https://explore.nosana.com/jobs/${job}`"
-              target="_blank"
-              rel="noopener"
-              class="jp-link"
-              >Explorer ›</a
-            >
-          </p>
-        </div>
-        <div class="jp-actions">
-          <button
-            type="button"
-            class="icon-button"
-            :aria-pressed="wide"
-            :title="wide ? 'Reduce panel' : 'Expand panel'"
-            @click="wide = !wide"
-          >
-            <svg
-              v-if="wide"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />
-            </svg>
-            <svg
-              v-else
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
-            </svg>
-          </button>
-          <button
-            ref="closeButton"
-            type="button"
-            class="icon-button"
-            title="Close and disconnect"
-            aria-label="Close job panel"
-            @click="emit('close')"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        </div>
-      </header>
+      <DeploymentJobPanelHeader
+        ref="headerRef"
+        :panel-id="panelId"
+        :job="job"
+        :selected="selected"
+        :market-label="marketLabel"
+        :wide="wide"
+        @toggle-wide="wide = !wide"
+        @close="emit('close')"
+      />
 
       <div class="jp-tabs">
         <div class="dep-tabs" role="tablist" aria-label="Job view">
@@ -153,20 +43,32 @@
       </div>
 
       <div class="jp-body">
-        <!-- Both stay mounted while the panel is open, so streams, shells
-             and loaded logs survive switching between the views. -->
-        <div v-show="view !== 'logs'">
+        <!-- Hosted views stay mounted while the panel is open, so streams,
+             shells, files and loaded logs survive switching tabs. -->
+        <div v-show="isBodyView">
           <DeploymentJobPanelBody
             :key="job"
             :deployment-id="deploymentId"
             :job-address="job"
-            :view="view === 'logs' ? 'details' : view"
+            :view="bodyView"
             :job-state="selected?.state"
-            :active="view !== 'logs'"
+            :active="isBodyView"
             :auto-connect-op="autoConnectOp"
             :deployment-endpoints="endpoints"
             @chat="onChat"
-            @view="emit('update:view', $event)"
+            @ops="onOps"
+            @job-state="bodyJobState = $event"
+            @view="onBodyView"
+          />
+        </div>
+        <div v-if="filesVisited && canBrowseFiles" v-show="view === 'files'">
+          <DeploymentJobFiles
+            :key="job"
+            :deployment-id="deploymentId"
+            :job-address="job"
+            :op-ids="jobOpIds"
+            :ready="opsReady"
+            :initial-op-request="filesOpRequest"
           />
         </div>
         <div v-if="logsVisited" v-show="view === 'logs'">
@@ -188,18 +90,18 @@
 <script setup lang="ts">
 import { useId } from "vue";
 import type { DeploymentJobItem } from "@nosana/api";
+import DeploymentJobFiles from "~/components/Deployment/DeploymentJobFiles.vue";
 import DeploymentJobPanelBody from "~/components/Deployment/DeploymentJobPanelBody.vue";
+import DeploymentJobPanelHeader from "~/components/Deployment/DeploymentJobPanelHeader.vue";
 import DeploymentLogCollector from "~/components/Deployment/DeploymentLogCollector.vue";
-import DeploymentStatusPill from "~/components/Deployment/DeploymentStatusPill.vue";
-import JobGpuName from "~/components/Deployment/JobGpuName.vue";
-import { truncateMiddle } from "~/utils/solana";
-import { formatTimeAgo } from "~/utils/relativeTime";
+import type { OpSelectRequest } from "~/composables/useContainerFiles";
 import { useBodyScrollLock } from "~/composables/useBodyScrollLock";
 import type { LlmChatStatus } from "~/composables/jobs/useLlmEndpoint";
 
 export type JobPanelView =
   | "details"
   | "containers"
+  | "files"
   | "logs"
   | "chat"
   | "activity";
@@ -207,6 +109,7 @@ export type JobPanelView =
 const VIEWS: Array<{ id: JobPanelView; label: string }> = [
   { id: "details", label: "Details" },
   { id: "containers", label: "Containers" },
+  { id: "files", label: "Files" },
   { id: "logs", label: "Logs" },
   { id: "chat", label: "Chat" },
   { id: "activity", label: "Activity" },
@@ -231,46 +134,60 @@ const emit = defineEmits<{
 }>();
 
 const panelId = `job-panel-${useId()}`;
-
-const jobCopied = ref(false);
-const copyJob = () => {
-  navigator.clipboard?.writeText(props.job);
-  jobCopied.value = true;
-  setTimeout(() => (jobCopied.value = false), 1400);
-};
 const wide = ref(false);
-const closeButton = ref<HTMLButtonElement | null>(null);
+const headerRef = ref<{ focusClose: () => void } | null>(null);
+const jobOpIds = ref<string[]>([]);
+const opsReady = ref(false);
+const bodyJobState = ref<number | undefined>(undefined);
+const filesOpRequest = ref<OpSelectRequest | null>(null);
+let filesOpSeq = 0;
+
+const onOps = (payload: { opIds: string[]; ready: boolean }) => {
+  jobOpIds.value = payload.opIds;
+  opsReady.value = payload.ready;
+};
+const onBodyView = (nextView: "logs" | "files", opId?: string) => {
+  if (nextView === "files" && opId) {
+    filesOpSeq += 1;
+    filesOpRequest.value = { op: opId, seq: filesOpSeq };
+  }
+  emit("update:view", nextView);
+};
 
 const selected = computed(
   () => props.deploymentJobs.find((item) => item.job === props.job) ?? null,
 );
 
-// Stands in for the GPU until the job's node reports one; JobGpuName picks
-// between the two.
 const { marketLabel: labelMarket } = useMarketLabel();
 const marketLabel = computed(() =>
   props.market ? labelMarket(props.market) : "Job",
 );
 
-const jobState = computed(() =>
-  selected.value ? normalizeStatus(selected.value.state) : "UNKNOWN",
+const jobState = computed(() => {
+  const raw = selected.value?.state ?? bodyJobState.value;
+  return raw !== undefined ? normalizeStatus(raw) : "UNKNOWN";
+});
+
+const isBodyView = computed(
+  () => props.view !== "logs" && props.view !== "files",
+);
+const bodyView = computed<"details" | "containers" | "activity" | "chat">(() =>
+  props.view === "logs" || props.view === "files" ? "details" : props.view,
 );
 
-// A queued replica hasn't been picked up by a node yet, so it has no details,
-// no containers and no logs — only the trail of it being listed. Once it runs
-// everything is available, and it stays available after it finishes: the
-// Containers tab is how you read each operation's exit code and results. The
-// live controls in there (shells, endpoints, stop/restart) hide themselves
-// once the job is done.
-//
-// Chat is there only for a job serving a chat model, which the job reports
-// once it has loaded: undefined until then, null when it has no chat.
+// Queued replicas only show Activity. Running jobs show Files; finished jobs
+// hide Files because the container filesystem is gone once the job exits.
 const chatStatus = ref<LlmChatStatus | null | undefined>(undefined);
+const canBrowseFiles = computed(() => jobState.value === "RUNNING");
 const visibleViews = computed(() => {
   if (jobState.value === "QUEUED") {
     return VIEWS.filter((tab) => tab.id === "activity");
   }
-  return VIEWS.filter((tab) => tab.id !== "chat" || chatStatus.value);
+  return VIEWS.filter((tab) => {
+    if (tab.id === "chat") return Boolean(chatStatus.value);
+    if (tab.id === "files") return canBrowseFiles.value;
+    return true;
+  });
 });
 
 // A dot on the tab when the model comes up while the reader is elsewhere.
@@ -296,49 +213,72 @@ watch(
   () => {
     chatStatus.value = undefined;
     chatDot.value = false;
+    jobOpIds.value = [];
+    opsReady.value = false;
+    bodyJobState.value = undefined;
+    filesOpRequest.value = null;
   },
 );
 
-// The panel can be opened straight onto a view (the row's SSH button opens
-// Containers), and a job can change state while it is open.
 watch(
   [() => props.view, visibleViews],
   ([view, views]) => {
     if (views.some((tab) => tab.id === view)) return;
-    // Opened onto Chat: wait for the job to say whether it has one.
     if (view === "chat" && chatStatus.value === undefined) return;
+    if (view === "files" && jobState.value === "UNKNOWN") return;
     emit("update:view", views[0]?.id ?? "details");
   },
   { immediate: true },
 );
 
-// The log collector mounts on first visit and stays until the panel closes.
+// Files and log views mount on first visit and stay alive until the panel closes.
 const logsVisited = ref(false);
+const filesVisited = ref(false);
 watch(
   [() => props.job, () => props.view],
-  ([job, view]) => {
-    if (!job) logsVisited.value = false;
-    else if (view === "logs") logsVisited.value = true;
+  ([job, view], prev) => {
+    if (!job) {
+      logsVisited.value = false;
+      filesVisited.value = false;
+      return;
+    }
+    if (prev && job !== prev[0]) {
+      logsVisited.value = view === "logs";
+      filesVisited.value = view === "files";
+      return;
+    }
+    if (view === "logs") logsVisited.value = true;
+    if (view === "files") filesVisited.value = true;
   },
   { immediate: true },
 );
 
-// Open: lock the page behind, focus the close control; Esc closes.
+// Open: lock the page behind, focus the close control; Esc closes unless typing in a field.
 const isPanelOpen = computed(() => Boolean(props.job));
 useBodyScrollLock(isPanelOpen);
+let previouslyFocused: HTMLElement | null = null;
 
 const onKeydown = (event: KeyboardEvent) => {
-  if (event.key === "Escape") emit("close");
+  if (event.key !== "Escape") return;
+  const tag = (event.target as HTMLElement | null)?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  emit("close");
 };
 watch(
   isPanelOpen,
-  async (open) => {
+  async (open, wasOpen) => {
     if (open) {
+      previouslyFocused =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       document.addEventListener("keydown", onKeydown);
       await nextTick();
-      closeButton.value?.focus();
-    } else {
+      headerRef.value?.focusClose();
+    } else if (wasOpen) {
       document.removeEventListener("keydown", onKeydown);
+      previouslyFocused?.focus();
+      previouslyFocused = null;
     }
   },
   { immediate: true },
@@ -349,8 +289,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
-// Level with the top bar's sticky account control (1000) and later in the
-// DOM, so it paints above it; modals (1001+) still open on top of the panel.
 .jp-scrim {
   position: fixed;
   inset: 0;
@@ -378,112 +316,8 @@ onBeforeUnmount(() => {
   }
 }
 
-/* ---- Header, as the deployment page's ---- */
-.jp-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1.5rem;
-  padding: 1.5rem 1.75rem 0;
-}
-
-.jp-heading {
-  min-width: 0;
-  flex: 1;
-}
-
-.jp-title-row {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  flex-wrap: wrap;
-}
-
-.jp-title {
-  margin: 0;
-  font-size: 1.5rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-  color: $text;
-}
-
-.jp-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0.5rem 0 0;
-  font-size: 0.78rem;
-  color: $text-muted;
-}
-
-.jp-sep {
-  color: $text-muted;
-}
-
-.jp-meta .is-family-monospace {
-  word-break: break-all;
-}
-
-/* Same control as the deployment header's id line, so the two headers read as
-   one pattern. */
-.copy-btn {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  border: 0;
-  background: transparent;
-  color: $text-muted;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease;
-
-  svg {
-    width: 12px;
-    height: 12px;
-  }
-
-  &:hover {
-    background: $surface-hover;
-    color: $text;
-  }
-
-  &.is-copied {
-    color: $secondary;
-  }
-}
-
-html.dark-mode .copy-btn:hover {
-  background: rgba($white, 0.08);
-  color: $white;
-}
-
-.jp-link {
-  font-weight: 500;
-  text-decoration: none;
-
-  &:hover {
-    text-decoration: underline;
-  }
-}
-
-.jp-actions {
-  flex: none;
-  display: flex;
-  gap: 0.4rem;
-}
-
-.jp-tabs {
-  padding: 0 1.75rem;
-}
-
-.dep-tab {
-  position: relative;
-}
+.jp-tabs { padding: 0 1.75rem; }
+.dep-tab { position: relative; }
 
 .tab-dot {
   position: absolute;
@@ -506,59 +340,22 @@ html.dark-mode .copy-btn:hover {
   overflow: auto;
   padding: 1.5rem 1.75rem 1.75rem;
 
-  // The hosted job view and log collector size themselves for a page.
-  :deep(.job-detail > .p-5) {
-    padding: 0 !important;
-  }
-
-  :deep(.terminal-surface) {
-    height: 55vh;
-  }
-
-  :deep(.log-collector) {
-    height: calc(100vh - 230px);
-  }
+  :deep(.job-detail > .p-5) { padding: 0 !important; }
+  :deep(.terminal-surface) { height: 55vh; }
+  :deep(.log-collector) { height: calc(100vh - 230px); }
 }
 
-html.dark-mode {
-  .jp {
-    background: $body-background-color-dark;
-    color: $white;
-    border-left-color: rgba($white, 0.1);
-    box-shadow: -40px 0 80px -30px rgba($black, 0.8);
-  }
-
-  .jp-title {
-    color: $white;
-  }
-
-  .jp-meta {
-    color: $grey-light;
-  }
-
-  .jp-sep {
-    color: rgba($white, 0.25);
-  }
+html.dark-mode .jp {
+  background: $body-background-color-dark;
+  color: $white;
+  border-left-color: rgba($white, 0.1);
+  box-shadow: -40px 0 80px -30px rgba($black, 0.8);
 }
 
 @include touch {
   .jp,
-  .jp.is-wide {
-    width: 100vw;
-  }
-
-  .jp-head {
-    padding: 1rem 1rem 0;
-  }
-
-  .jp-title {
-    font-size: 1.25rem;
-  }
-
+  .jp.is-wide { width: 100vw; }
   .jp-tabs,
-  .jp-body {
-    padding-left: 1rem;
-    padding-right: 1rem;
-  }
+  .jp-body { padding-left: 1rem; padding-right: 1rem; }
 }
 </style>

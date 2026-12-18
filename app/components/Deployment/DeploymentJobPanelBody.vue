@@ -20,7 +20,7 @@
     :auto-connect-op="autoConnectOp"
     :deployment-endpoints="deploymentEndpoints"
     @chat="emit('chat', $event)"
-    @view="emit('view', $event)"
+    @view="(nextView, opId) => emit('view', nextView, opId)"
   />
 </template>
 
@@ -50,7 +50,9 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   chat: [status: LlmChatStatus | null];
-  view: [view: "logs"];
+  ops: [payload: { opIds: string[]; ready: boolean }];
+  jobState: [state: number | undefined];
+  view: [view: "logs" | "files", opId?: string];
 }>();
 
 const {
@@ -68,5 +70,27 @@ const {
   props.deploymentId,
   props.jobAddress,
   () => props.jobState,
+);
+
+watch(
+  () => {
+    const def = jobInfo.value?.jobDefinition ?? job.value?.jobDefinition;
+    const ops = (def?.ops ?? [])
+      .filter((op) => {
+        const type = (op as { type?: string }).type;
+        const image = (op as { args?: { image?: unknown } }).args?.image;
+        return !type || type === "container/run" || Boolean(image);
+      })
+      .map((op) => op.id);
+    return { opIds: ops, ready: !loading.value || Boolean(def) };
+  },
+  (payload) => emit("ops", payload),
+  { immediate: true, deep: true },
+);
+
+watch(
+  () => job.value?.state,
+  (state) => emit("jobState", state),
+  { immediate: true },
 );
 </script>

@@ -1,20 +1,30 @@
 <template>
   <div class="vp-toolbar">
-    <nav class="vp-crumbs" aria-label="Folder path">
-      <button type="button" class="vp-crumb" @click="emit('navigate', '')">
-        {{ bucketRootLabel }}
-      </button>
-      <template v-for="crumb in breadcrumbs" :key="crumb.prefix">
-        <span class="vp-crumb-sep" aria-hidden="true">/</span>
+    <slot name="leading">
+      <nav class="vp-crumbs" aria-label="Folder path">
         <button
           type="button"
           class="vp-crumb"
-          @click="emit('navigate', crumb.prefix)"
+          @click="emit('navigate', rootPath ?? '')"
         >
-          {{ crumb.label }}
+          {{ bucketRootLabel }}
         </button>
-      </template>
-    </nav>
+        <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.prefix">
+          <span
+            v-if="idx > 0 || bucketRootLabel !== '/'"
+            class="vp-crumb-sep"
+            aria-hidden="true"
+          >/</span>
+          <button
+            type="button"
+            class="vp-crumb"
+            @click="emit('navigate', crumb.prefix)"
+          >
+            {{ crumb.label }}
+          </button>
+        </template>
+      </nav>
+    </slot>
 
     <div class="vp-tools">
       <input
@@ -36,6 +46,8 @@
       <button
         type="button"
         class="vp-tool-btn"
+        :disabled="readOnly"
+        :title="readOnly ? 'Read-only mount' : undefined"
         @click="showNewFolder = !showNewFolder"
       >
         New folder
@@ -43,7 +55,8 @@
       <button
         type="button"
         class="vp-tool-btn is-primary"
-        :disabled="uploading"
+        :disabled="uploading || readOnly"
+        :title="readOnly ? 'Read-only mount' : undefined"
         @click="fileInput?.click()"
       >
         {{ uploading ? "Uploading…" : "Upload" }}
@@ -59,7 +72,7 @@
   </div>
 
   <form
-    v-if="showNewFolder"
+    v-if="showNewFolder && !readOnly"
     class="vp-new-folder"
     @submit.prevent="submitNewFolder"
   >
@@ -69,6 +82,7 @@
       class="vp-search is-grow"
       placeholder="Folder name (e.g. checkpoints)"
       aria-label="New folder name"
+      @keydown.esc.stop="showNewFolder = false"
     />
     <button
       type="submit"
@@ -92,11 +106,14 @@ import type { BreadcrumbItem } from "~/utils/s3BucketConfig";
 
 const props = defineProps<{
   bucketRootLabel: string;
+  rootPath?: string;
+  resetKey?: string;
   breadcrumbs: BreadcrumbItem[];
   search: string;
   loading: boolean;
   uploading: boolean;
   creatingFolder: boolean;
+  readOnly?: boolean;
   createFolder: (name: string) => Promise<boolean>;
 }>();
 
@@ -126,7 +143,7 @@ const submitNewFolder = async () => {
 };
 
 watch(
-  () => props.bucketRootLabel,
+  () => [props.bucketRootLabel, props.resetKey],
   () => {
     showNewFolder.value = false;
     newFolderName.value = "";

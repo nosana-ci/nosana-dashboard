@@ -86,6 +86,7 @@
                     @open="openJobPanel($event)"
                     @viewLogs="openJobPanel($event, 'logs')"
                     @openSsh="openJobPanel($event, 'containers', '*')"
+                    @openFiles="openJobPanel($event, 'files')"
                     @openRevision="openRevision($event)"
                     @active:prev="activePrev"
                     @active:next="activeNext"
@@ -120,10 +121,13 @@
               <DeploymentSshKeys :deployment-id="deployment.id" />
 
               <DeploymentVolumes
-                v-if="deploymentVolumes.length"
+                :deployment-id="deployment.id"
+                :definition="originalDefinition"
                 :volumes="deploymentVolumes"
                 :confidential="Boolean(deployment.confidential)"
-                @browse="openVolumePanel($event.name)"
+                :can-manage-hot-volumes="deployment.status !== 'ARCHIVED'"
+                @browse="openVolumePanel($event)"
+                @unmounted="handleHotVolumeUnmounted"
               />
 
               <DeploymentJobDefinitionEditor
@@ -265,7 +269,7 @@ import {
   type DeploymentStreamEvent,
 } from "~/composables/useDeploymentStream";
 import { useDeploymentJobDefinition } from "~/composables/useDeploymentJobDefinition";
-import type { JobPanelView } from "~/components/Deployment/DeploymentJobPanel.vue";
+import { useDeploymentPanels } from "~/composables/useDeploymentPanels";
 import { useKit } from "~/composables/useKit";
 import { prefetchDeploymentJob } from "~/composables/jobs/useDeploymentJob";
 import { acquireJobFeeds } from "~/composables/jobs/useJobFeeds";
@@ -298,26 +302,6 @@ const initialTab = route.query.tab?.toString();
 if (initialTab && DEPLOYMENT_TABS.includes(initialTab)) {
   activeTab.value = initialTab;
 }
-
-// --- Job panel state (?job=…&view=…) ---
-const PANEL_VIEWS: JobPanelView[] = [
-  "details",
-  "containers",
-  "logs",
-  "chat",
-  "activity",
-];
-const panelJob = ref(route.query.job?.toString() ?? "");
-const initialView = route.query.view?.toString() as JobPanelView | undefined;
-const panelView = ref<JobPanelView>(
-  initialView && PANEL_VIEWS.includes(initialView) ? initialView : "details",
-);
-// Operation whose shell opens on its own ("*" = first), set by a row's SSH button.
-const panelAutoConnect = ref("");
-// Volume viewer slide-out drawer (?volume=...), mutually exclusive with ?job.
-const panelVolumeName = ref(
-  panelJob.value ? "" : (route.query.volume?.toString() ?? ""),
-);
 
 // --- Composables ---
 const detail = useDeploymentDetail({
@@ -776,69 +760,32 @@ const openRevision = (revision: number) => {
   }, 2500);
 };
 
-// A link elsewhere on the page can change ?tab / ?job without remounting the
-// page (the Direct SSH empty state points at Configuration), so follow the URL.
+// A link elsewhere on the page can change ?tab without remounting the page
+// (the Direct SSH empty state points at Configuration), so follow the URL.
 watch(
-  () =>
-    [
-      route.query.tab?.toString(),
-      route.query.job?.toString(),
-      route.query.volume?.toString(),
-    ] as const,
-  ([tab, job, volume]) => {
+  () => route.query.tab?.toString(),
+  (tab) => {
     activeTab.value = tab && DEPLOYMENT_TABS.includes(tab) ? tab : "overview";
-    panelJob.value = job ?? "";
-    if (!panelJob.value) panelAutoConnect.value = "";
-    panelVolumeName.value = panelJob.value ? "" : (volume ?? "");
   },
 );
 
-// --- Job & volume panels ---
-const syncPanelQuery = () => {
-  router.replace({
-    query: {
-      ...route.query,
-      job: panelJob.value || undefined,
-      view: panelJob.value ? panelView.value : undefined,
-      volume: panelVolumeName.value || undefined,
-    },
-  });
-};
+// Configured volumes on the saved active revision, shown under Configuration.
+const deploymentVolumes = computed(() =>
+  extractDeployVolumes(originalDefinition.value),
+);
 
-const openJobPanel = (
-  jobId: string,
-  view: JobPanelView = "details",
-  autoConnectOp = "",
-) => {
-  panelVolumeName.value = "";
-  panelJob.value = jobId;
-  panelView.value = view;
-  panelAutoConnect.value = autoConnectOp;
-  syncPanelQuery();
-};
-
-const closeJobPanel = () => {
-  panelJob.value = "";
-  panelAutoConnect.value = "";
-  syncPanelQuery();
-};
-
-const openVolumePanel = (volumeName: string) => {
-  panelJob.value = "";
-  panelAutoConnect.value = "";
-  panelVolumeName.value = volumeName;
-  syncPanelQuery();
-};
-
-const closeVolumePanel = () => {
-  panelVolumeName.value = "";
-  syncPanelQuery();
-};
-
-const setPanelView = (view: JobPanelView) => {
-  panelView.value = view;
-  syncPanelQuery();
-};
+const {
+  panelJob,
+  panelView,
+  panelAutoConnect,
+  activePanelVolume,
+  openJobPanel,
+  closeJobPanel,
+  openVolumePanel,
+  closeVolumePanel,
+  handleHotVolumeUnmounted,
+  setPanelView,
+} = useDeploymentPanels({ deploymentVolumes, originalDefinition });
 
 // --- Chat, with the deployment's own endpoint ---
 // One URL whichever replica is up, so there is no replica to pick. The job
@@ -861,25 +808,6 @@ watch(
   (tab) => tab === "chat" && deploymentChat.recheck(),
   { immediate: true },
 );
-
-// Configured volumes on the saved active revision, shown under Configuration.
-const deploymentVolumes = computed(() =>
-  extractDeployVolumes(originalDefinition.value),
-);
-const activePanelVolume = computed(
-  () =>
-    deploymentVolumes.value.find(
-      (volume) =>
-        volume.kind === "s3" && volume.name === panelVolumeName.value,
-    ) ?? null,
-);
-// Drop an unknown ?volume= query parameter once the saved revision has loaded.
-watch([originalDefinition, panelVolumeName], ([definition, volumeName]) => {
-  if (definition && volumeName && !activePanelVolume.value) {
-    panelVolumeName.value = "";
-    syncPanelQuery();
-  }
-});
 
 // The Chat tab is there only when the definition serves a chat model.
 const visibleTabs = computed(() =>

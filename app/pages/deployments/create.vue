@@ -968,7 +968,7 @@ const strategyWindow = computed(() => {
 // "1 replica · Always on · Runs until Stopped": how it runs, for the summary.
 const runsSummary = computed(
   () =>
-    `${replicasLabel.value} · ${formatDeploymentStrategy(strategy.value)} · ${strategyWindow.value}`,
+    `${replicasLabel.value} · ${formatDeploymentStrategy(strategy.value, timeout.value)} · ${strategyWindow.value}`,
 );
 // The one-click button on the template page: what it does depends on who is
 // deploying and whether their balance covers it.

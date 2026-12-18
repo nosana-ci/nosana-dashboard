@@ -127,32 +127,16 @@
                   >exit {{ opExitCode(op.id) }}</span
                 >
               </span>
-              <div
-                v-if="!isSingleOp && !isJobCompleted"
-                class="cc-actions"
-                @click.stop
-              >
-                <button
-                  class="button is-small cc-btn"
-                  @click="stopOperation(op)"
-                  :disabled="!canStop(op.status) || loadingOps.has(op.id)"
-                  :class="{ 'is-loading': loadingOps.has(op.id) }"
-                  title="Stop operation"
-                >
-                  <span class="icon is-small"><SquareIcon /></span>
-                  <span>Stop</span>
-                </button>
-                <button
-                  class="button is-small cc-btn"
-                  @click="restartOperation(op)"
-                  :disabled="!canRestart(op.status) || loadingOps.has(op.id)"
-                  :class="{ 'is-loading': loadingOps.has(op.id) }"
-                  title="Restart operation"
-                >
-                  <span class="icon is-small"><RefreshIcon /></span>
-                  <span>Restart</span>
-                </button>
-              </div>
+              <OpHeaderActions
+                :can-browse-files="canOpenOpFiles(op)"
+                :show-lifecycle="!isSingleOp && !isJobCompleted"
+                :can-stop="canStop(op.status)"
+                :can-restart="canRestart(op.status)"
+                :loading="loadingOps.has(op.id)"
+                @open-files="emit('open-files', op.id)"
+                @stop="stopOperation(op)"
+                @restart="restartOperation(op)"
+              />
             </div>
 
             <!-- Kept mounted (v-show) so an open shell survives collapsing the card -->
@@ -318,6 +302,7 @@ import FLogViewer from '../FLogViewer.vue';
 import 'vue-json-pretty/lib/styles.css';
 import DeploymentStatusPill from "~/components/Deployment/DeploymentStatusPill.vue";
 import JobAccessContent from "~/components/Job/AccessContent.vue";
+import OpHeaderActions from "~/components/Job/Tabs/OpHeaderActions.vue";
 import EndpointRow, {
   type EndpointStatus,
 } from "~/components/Common/EndpointRow.vue";
@@ -454,6 +439,8 @@ interface Props {
   autoConnectOp?: string;
   /** Show each operation's log excerpt (off inside the job panel). */
   showLogs?: boolean;
+  /** Allow jumping from a running operation card to the panel's Files tab. */
+  canOpenFiles?: boolean;
   /** The deployment's endpoint status, matched to a card's port. */
   deploymentEndpoints?: Array<{
     opId: string;
@@ -463,6 +450,14 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), { showLogs: true });
+const emit = defineEmits<{ "open-files": [opId: string] }>();
+const canOpenOpFiles = (op: Operation) =>
+  Boolean(
+    props.canOpenFiles &&
+      props.isRunning !== false &&
+      !isJobCompleted.value &&
+      op.status?.toLowerCase() === "running",
+  );
 
 // Has the job ended, whatever the ending was? isCompleted is only set for a
 // job that ran to completion — a stopped one reports false — so timeEnd is
