@@ -16,7 +16,7 @@ interface PanelState {
   panelView: Ref<JobPanelView>;
   panelAutoConnect: Ref<string>;
   panelVolumeName: Ref<string>;
-  hotPanelVolume: Ref<DeployVolume | null>;
+  attachedPanelVolume: Ref<DeployVolume | null>;
 }
 
 function createPanelState(
@@ -32,7 +32,7 @@ function createPanelState(
     panelView,
     panelAutoConnect: ref(""),
     panelVolumeName: ref(panelJob.value ? "" : (query.volume?.toString() ?? "")),
-    hotPanelVolume: ref<DeployVolume | null>(null),
+    attachedPanelVolume: ref<DeployVolume | null>(null),
   };
 }
 
@@ -47,7 +47,7 @@ function createPanelActions(
     autoConnectOp = "",
   ) => {
     state.panelVolumeName.value = "";
-    state.hotPanelVolume.value = null;
+    state.attachedPanelVolume.value = null;
     state.panelJob.value = jobId;
     state.panelView.value = view;
     state.panelAutoConnect.value = autoConnectOp;
@@ -64,19 +64,19 @@ function createPanelActions(
     state.panelJob.value = "";
     state.panelAutoConnect.value = "";
     const isStatic = deploymentVolumes.value.some((v) => v.name === volume.name);
-    state.hotPanelVolume.value = isStatic ? null : volume;
+    state.attachedPanelVolume.value = isStatic ? null : volume;
     state.panelVolumeName.value = volume.name;
     syncQuery();
   };
 
   const closeVolumePanel = () => {
     state.panelVolumeName.value = "";
-    state.hotPanelVolume.value = null;
+    state.attachedPanelVolume.value = null;
     syncQuery();
   };
 
-  const handleHotVolumeUnmounted = (volumeName: string) => {
-    if (state.hotPanelVolume.value?.name === volumeName) closeVolumePanel();
+  const handleAttachedVolumeUnmounted = (volumeName: string) => {
+    if (state.attachedPanelVolume.value?.name === volumeName) closeVolumePanel();
   };
 
   const setPanelView = (view: JobPanelView) => {
@@ -89,7 +89,7 @@ function createPanelActions(
     closeJobPanel,
     openVolumePanel,
     closeVolumePanel,
-    handleHotVolumeUnmounted,
+    handleAttachedVolumeUnmounted,
     setPanelView,
   };
 }
@@ -120,8 +120,8 @@ export function useDeploymentPanels(deps: {
         (volume) =>
           volume.kind === "s3" && volume.name === state.panelVolumeName.value,
       ) ??
-      (state.hotPanelVolume.value?.name === state.panelVolumeName.value
-        ? state.hotPanelVolume.value
+      (state.attachedPanelVolume.value?.name === state.panelVolumeName.value
+        ? state.attachedPanelVolume.value
         : null),
   );
 

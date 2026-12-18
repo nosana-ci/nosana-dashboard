@@ -10,8 +10,8 @@ import type { S3VolumeForm } from "~/utils/deployVolumes";
 import {
   resolveVolumeOps,
   summarizeVolumeJobOutcomes,
-  type HotVolumeEligibleOp,
-} from "~/utils/hotVolumes";
+  type ContainerOp,
+} from "~/utils/attachedVolumes";
 
 function messageFromError(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -99,14 +99,14 @@ function createUnmountVolumeAction(
   return async (
     volume: DeploymentVolume,
     opId: string,
-    eligibleOps: readonly HotVolumeEligibleOp[],
+    containerOps: readonly ContainerOp[],
   ): Promise<boolean> => {
     if (state.unmountingName.value) return false;
     state.unmountingName.value = volume.name;
     clearNotices(state);
     try {
       const api = await getVolumesApi();
-      const remaining = resolveVolumeOps(volume, eligibleOps).filter(
+      const remaining = resolveVolumeOps(volume, containerOps).filter(
         (op) => op.id !== opId,
       );
       if (remaining.length > 0) {

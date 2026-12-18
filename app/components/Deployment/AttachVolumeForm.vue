@@ -1,22 +1,22 @@
 <template>
-  <form class="hv-form" @submit.prevent="handleSubmit">
-    <div class="hv-form-head">
+  <form class="av-form" @submit.prevent="handleSubmit">
+    <div class="av-form-head">
       <div>
-        <h3 class="hv-form-title">Mount cloud volume</h3>
-        <p class="hv-form-sub">
-          Attach an S3 bucket live to running containers, under
-          <code class="is-family-monospace">{{ CONTAINER_VOLUMES_ROOT }}/</code>
-          or at any path you choose, without restarting them.
+        <h3 class="av-form-title">Mount cloud volume</h3>
+        <p class="av-form-sub">
+          Attach an S3 bucket to the running containers at any path you
+          choose, without restarting them. Containers the deployment starts
+          later have it from the start.
         </p>
       </div>
     </div>
 
-    <div class="hv-name-field">
-      <label class="label is-size-7" for="hot-volume-name">
-        Volume name <span class="hv-req">required</span>
+    <div class="av-name-field">
+      <label class="label is-size-7" for="attach-volume-name">
+        Volume name <span class="av-req">required</span>
       </label>
       <input
-        id="hot-volume-name"
+        id="attach-volume-name"
         ref="nameInput"
         v-model="name"
         type="text"
@@ -36,30 +36,30 @@
 
     <DeployStorageS3Fields
       v-model="s3"
-      field-prefix="hot-vol"
+      field-prefix="attach-vol"
       :errors="s3FieldErrors"
     />
 
-    <HotVolumeOpTargets
+    <VolumeOpTargets
       v-model="opDrafts"
-      :eligible-ops="eligibleOps"
-      :default-target="name.trim()"
+      :container-ops="containerOps"
+      :default-target="defaultTarget"
       :target-errors="shownTargetErrors"
       :ops-error="submitted ? errors.ops : undefined"
       :disabled="disabled"
       @custom-target="markTargetCustomized"
     />
 
-    <p v-if="submitError" class="hv-submit-err" role="alert">
+    <p v-if="submitError" class="av-submit-err" role="alert">
       {{ submitError }}
     </p>
 
-    <div class="hv-form-actions">
+    <div class="av-form-actions">
       <button
         type="submit"
         class="button is-small is-secondary"
         :class="{ 'is-loading': disabled }"
-        :disabled="disabled || !hasEligibleOp"
+        :disabled="disabled || !hasContainerOp"
       >
         Mount volume
       </button>
@@ -80,22 +80,22 @@ import type {
   DeploymentAttachVolumeBody,
   DeploymentVolume,
 } from "@nosana/api";
+import { defaultVolumeTarget } from "@nosana/kit";
 import DeployStorageS3Fields from "~/components/Deploy/StorageS3Fields.vue";
-import HotVolumeOpTargets from "~/components/Deployment/HotVolumeOpTargets.vue";
+import VolumeOpTargets from "~/components/Deployment/VolumeOpTargets.vue";
 import type { S3VolumeForm } from "~/utils/deployVolumes";
 import type { VolumeFieldErrors } from "~/utils/deployVolumeValidation";
 import {
-  CONTAINER_VOLUMES_ROOT,
   buildAttachVolumeBody,
-  createEmptyHotVolumeS3,
-  hasHotVolumeDraftErrors,
-  validateHotVolumeDraft,
-  type HotVolumeEligibleOp,
-  type HotVolumeOpDraft,
-} from "~/utils/hotVolumes";
+  createEmptyAttachS3,
+  hasAttachVolumeDraftErrors,
+  validateAttachVolumeDraft,
+  type ContainerOp,
+  type AttachVolumeOpDraft,
+} from "~/utils/attachedVolumes";
 
 const props = defineProps<{
-  eligibleOps: HotVolumeEligibleOp[];
+  containerOps: ContainerOp[];
   existingVolumes: DeploymentVolume[];
   staticVolumeNames: string[];
   disabled?: boolean;
@@ -111,40 +111,40 @@ const nameInput = ref<HTMLInputElement | null>(null);
 const name = ref("");
 const nameTouched = ref(false);
 const submitted = ref(false);
-const s3 = ref<S3VolumeForm>(createEmptyHotVolumeS3());
+const s3 = ref<S3VolumeForm>(createEmptyAttachS3());
 const customizedTargets = ref<Set<string>>(new Set());
 
-const buildInitialOps = (ops: HotVolumeEligibleOp[]): HotVolumeOpDraft[] =>
+const defaultTarget = computed(() => defaultVolumeTarget(name.value.trim()));
+const buildInitialOps = (ops: ContainerOp[]): AttachVolumeOpDraft[] =>
   ops.map((op) => ({
     id: op.id,
-    enabled: op.eligible,
-    target: name.value.trim(),
+    enabled: true,
+    target: defaultTarget.value,
     readonly: false,
   }));
 
-const opDrafts = ref<HotVolumeOpDraft[]>(buildInitialOps(props.eligibleOps));
+const opDrafts = ref<AttachVolumeOpDraft[]>(buildInitialOps(props.containerOps));
 
 watch(
-  () => props.eligibleOps,
+  () => props.containerOps,
   (ops) => {
     const existing = new Map(opDrafts.value.map((d) => [d.id, d]));
     opDrafts.value = ops.map((op) => {
       const prev = existing.get(op.id);
-      if (prev) return { ...prev, enabled: op.eligible ? prev.enabled : false };
+      if (prev) return prev;
       return {
         id: op.id,
-        enabled: op.eligible,
-        target: name.value.trim(),
+        enabled: true,
+        target: defaultTarget.value,
         readonly: false,
       };
     });
   },
 );
 
-watch(name, (nextName) => {
-  const trimmed = nextName.trim();
+watch(defaultTarget, (target) => {
   opDrafts.value = opDrafts.value.map((op) =>
-    customizedTargets.value.has(op.id) ? op : { ...op, target: trimmed },
+    customizedTargets.value.has(op.id) ? op : { ...op, target },
   );
 });
 
@@ -152,13 +152,13 @@ const markTargetCustomized = (opId: string) => {
   customizedTargets.value.add(opId);
 };
 
-const hasEligibleOp = computed(() => props.eligibleOps.some((op) => op.eligible));
+const hasContainerOp = computed(() => props.containerOps.length > 0);
 
 const errors = computed(() =>
-  validateHotVolumeDraft(
+  validateAttachVolumeDraft(
     { name: name.value, s3: s3.value, ops: opDrafts.value },
     {
-      eligibleOps: props.eligibleOps,
+      containerOps: props.containerOps,
       existingVolumes: props.existingVolumes,
       staticVolumeNames: props.staticVolumeNames,
     },
@@ -184,7 +184,7 @@ const shownTargetErrors = computed<Record<string, string>>(() =>
 
 const handleSubmit = () => {
   submitted.value = true;
-  if (hasHotVolumeDraftErrors(errors.value)) return;
+  if (hasAttachVolumeDraftErrors(errors.value)) return;
   const body = buildAttachVolumeBody({
     name: name.value,
     s3: s3.value,
@@ -197,19 +197,16 @@ onMounted(() => nameInput.value?.focus());
 </script>
 
 <style scoped lang="scss">
-.hv-form {
+.av-form {
   @include soft-panel;
   padding: 1.25rem;
   display: flex;
   flex-direction: column;
   gap: 1.1rem;
 }
-.hv-form-title { margin: 0; font-size: 0.98rem; font-weight: 600; color: $text; }
-.hv-form-sub {
-  margin: 0.25rem 0 0; font-size: 0.82rem; color: $text-muted;
-  code { padding: 1px 5px; border-radius: 5px; background: $surface-sunken; color: $text; font-size: 0.78rem; }
-}
-.hv-name-field {
+.av-form-title { margin: 0; font-size: 0.98rem; font-weight: 600; color: $text; }
+.av-form-sub { margin: 0.25rem 0 0; font-size: 0.82rem; color: $text-muted; }
+.av-name-field {
   display: flex; flex-direction: column; gap: 0.3rem; max-width: 340px;
   .label { margin: 0; color: $text; font-weight: 600; }
   .help { margin: 0; }
@@ -219,13 +216,13 @@ onMounted(() => nameInput.value?.focus());
     &.is-danger { border-color: $danger; }
   }
 }
-.hv-req { margin-left: 4px; font-family: $title-family; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: $secondary-text; }
-.hv-submit-err { margin: 0; font-size: 0.82rem; color: $danger; }
-.hv-form-actions { display: flex; align-items: center; gap: 0.5rem; }
+.av-req { margin-left: 4px; font-family: $title-family; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: $secondary-text; }
+.av-submit-err { margin: 0; font-size: 0.82rem; color: $danger; }
+.av-form-actions { display: flex; align-items: center; gap: 0.5rem; }
 html.dark-mode {
-  .hv-form-title, .hv-name-field .label { color: $white; }
-  .hv-form-sub { color: #8a948a; code { background: rgba($white, 0.08); color: #e8f0e8; } }
-  .hv-req { color: $secondary; }
-  .hv-name-field .input { background: rgba($white, 0.05); border-color: rgba($white, 0.12); color: $white; }
+  .av-form-title, .av-name-field .label { color: $white; }
+  .av-form-sub { color: #8a948a; }
+  .av-req { color: $secondary; }
+  .av-name-field .input { background: rgba($white, 0.05); border-color: rgba($white, 0.12); color: $white; }
 }
 </style>

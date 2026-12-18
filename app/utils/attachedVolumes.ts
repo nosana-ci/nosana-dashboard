@@ -4,10 +4,9 @@ import type {
   DeploymentVolumeJobResult,
 } from "@nosana/api";
 import {
-  HOT_VOLUMES_ROOT,
-  hotVolumeContainerPath,
-  hotVolumeTargetProblem,
-  hotVolumeTargetsOverlap,
+  defaultVolumeTarget,
+  volumeTargetProblem,
+  volumeTargetsOverlap,
   type JobDefinition,
 } from "@nosana/kit";
 import {
@@ -21,35 +20,39 @@ import {
   type S3FieldErrors,
 } from "./deployVolumeValidation";
 
-/** Container root under which a relative hot-volume target appears. */
-export const CONTAINER_VOLUMES_ROOT = HOT_VOLUMES_ROOT;
-/** Maximum concurrently hot-mounted volumes per job (matches node runtime cap). */
-export const MAX_HOT_VOLUMES = 10;
-export const HOT_VOLUME_NAME_MAX_LENGTH = 63;
+/** Maximum cloud volumes mounted per job (matches the node and deployment manager cap). */
+export const MAX_VOLUMES_PER_JOB = 10;
+export const ATTACHED_VOLUME_NAME_MAX_LENGTH = 63;
 
-const HOT_VOLUME_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+const ATTACHED_VOLUME_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 
-export interface HotVolumeEligibleOp {
-  id: string;
-  image: string;
-  eligible: boolean;
-  reason?: string;
+/** A volume a `container/run` op mounts itself through `op.args.volumes`. */
+export interface OpVolumeMount {
+  name: string;
+  dest: string;
 }
 
-export interface HotVolumeOpDraft {
+/** A `container/run` op of the active revision, the only kind that takes volumes. */
+export interface ContainerOp {
+  id: string;
+  image: string;
+  volumes: OpVolumeMount[];
+}
+
+export interface AttachVolumeOpDraft {
   id: string;
   enabled: boolean;
   target: string;
   readonly: boolean;
 }
 
-export interface HotVolumeDraft {
+export interface AttachVolumeDraft {
   name: string;
   s3: S3VolumeForm;
-  ops: HotVolumeOpDraft[];
+  ops: AttachVolumeOpDraft[];
 }
 
-export interface HotVolumeDraftErrors extends S3FieldErrors {
+export interface AttachVolumeDraftErrors extends S3FieldErrors {
   name?: string;
   ops?: string;
   targets: Record<string, string>;
@@ -66,55 +69,42 @@ interface RawOp {
   type?: unknown;
   args?: {
     image?: unknown;
-    volumes?: Array<{ dest?: unknown }>;
+    volumes?: Array<{ name?: unknown; dest?: unknown }>;
   };
 }
 
-/** True when an op's explicit volume `dest` occupies or nests under `/mnt/nosana/volumes`. */
-export function isStagingPathConflict(dest: string): boolean {
-  const normalized = dest.replace(/\/+$/, "");
-  return (
-    normalized === CONTAINER_VOLUMES_ROOT ||
-    normalized.startsWith(`${CONTAINER_VOLUMES_ROOT}/`)
-  );
-}
-
-/** Lists every `container/run` op from a job definition with hot-mount eligibility. */
-export function collectHotVolumeOps(
+/** Lists every `container/run` op of a job definition with the volumes it mounts itself. */
+export function collectContainerOps(
   definition: JobDefinition | null | undefined,
-): HotVolumeEligibleOp[] {
+): ContainerOp[] {
   const ops = (definition?.ops ?? []) as unknown as RawOp[];
-  const result: HotVolumeEligibleOp[] = [];
+  const result: ContainerOp[] = [];
   for (const op of ops) {
     if (op?.type !== "container/run" || typeof op.id !== "string" || !op.id) {
       continue;
     }
-    const image = typeof op.args?.image === "string" ? op.args.image : "";
-    const conflicts = (op.args?.volumes ?? []).some(
-      (vol) => typeof vol?.dest === "string" && isStagingPathConflict(vol.dest),
-    );
     result.push({
       id: op.id,
-      image,
-      eligible: !conflicts,
-      reason: conflicts
-        ? `Explicitly mounts ${CONTAINER_VOLUMES_ROOT} in the job definition.`
-        : undefined,
+      image: typeof op.args?.image === "string" ? op.args.image : "",
+      volumes: (op.args?.volumes ?? []).filter(
+        (vol): vol is OpVolumeMount =>
+          typeof vol?.name === "string" && typeof vol.dest === "string",
+      ),
     });
   }
   return result;
 }
 
 /** Validates a volume name (1-63 chars, alphanumeric start, letters/digits/`_`/`.`/`-`). */
-export function isValidHotVolumeName(value: string): boolean {
+export function isValidAttachedVolumeName(value: string): boolean {
   return (
     value.length >= 1 &&
-    value.length <= HOT_VOLUME_NAME_MAX_LENGTH &&
-    HOT_VOLUME_NAME_PATTERN.test(value)
+    value.length <= ATTACHED_VOLUME_NAME_MAX_LENGTH &&
+    ATTACHED_VOLUME_NAME_PATTERN.test(value)
   );
 }
 
-export function createEmptyHotVolumeS3(): S3VolumeForm {
+export function createEmptyAttachS3(): S3VolumeForm {
   return {
     provider: "aws",
     bucket: "",
@@ -126,77 +116,103 @@ export function createEmptyHotVolumeS3(): S3VolumeForm {
 }
 
 /**
- * Resolves effective per-op targets for a `DeploymentVolume`.
- * When `ops` is omitted by the API, the volume mounts into every eligible op at `volume.name`.
+ * Where each op sees a `DeploymentVolume`, by the deployment manager's rule:
+ * its explicit `ops` that name a container op, at the default target unless
+ * one is given, or, when it has none, every container op at the default
+ * target, unless an op mounts the volume itself in the job definition.
  */
 export function resolveVolumeOps(
-  volume: DeploymentVolume,
-  eligibleOps: readonly HotVolumeEligibleOp[],
+  volume: Pick<DeploymentVolume, "name" | "ops">,
+  containerOps: readonly ContainerOp[],
 ): ResolvedVolumeOp[] {
+  const target = defaultVolumeTarget(volume.name);
   if (volume.ops?.length) {
-    return volume.ops.map((op) => ({
-      id: op.id,
-      target: op.target || volume.name,
-      readonly: Boolean(op.readonly),
-    }));
+    return volume.ops
+      .filter((op) => containerOps.some((item) => item.id === op.id))
+      .map((op) => ({
+        id: op.id,
+        target: op.target || target,
+        readonly: Boolean(op.readonly),
+      }));
   }
-  return eligibleOps
-    .filter((op) => op.eligible)
-    .map((op) => ({ id: op.id, target: volume.name, readonly: false }));
+  const mountedByDefinition = containerOps.some((op) =>
+    op.volumes.some((vol) => vol.name === volume.name),
+  );
+  if (mountedByDefinition) return [];
+  return containerOps.map((op) => ({ id: op.id, target, readonly: false }));
+}
+
+/** The other volumes an op sees: its own from the job definition and the deployment's. */
+function otherMountsOf(
+  op: ContainerOp,
+  existingVolumes: readonly DeploymentVolume[],
+  containerOps: readonly ContainerOp[],
+): OpVolumeMount[] {
+  const attached = existingVolumes.flatMap((vol) =>
+    resolveVolumeOps(vol, containerOps)
+      .filter((resolved) => resolved.id === op.id)
+      .map((resolved) => ({ name: vol.name, dest: resolved.target })),
+  );
+  return [...op.volumes, ...attached];
 }
 
 function findTargetConflict(
-  opId: string,
+  op: ContainerOp,
   target: string,
   existingVolumes: readonly DeploymentVolume[],
-  eligibleOps: readonly HotVolumeEligibleOp[],
+  containerOps: readonly ContainerOp[],
 ): string | undefined {
-  for (const vol of existingVolumes) {
-    for (const op of resolveVolumeOps(vol, eligibleOps)) {
-      if (op.id === opId && hotVolumeTargetsOverlap(op.target, target)) {
-        return `Overlaps mounted volume "${vol.name}" at ${hotVolumeContainerPath(op.target)}.`;
-      }
-    }
-  }
-  return undefined;
+  const other = otherMountsOf(op, existingVolumes, containerOps).find((mount) =>
+    volumeTargetsOverlap(mount.dest, target),
+  );
+  return other
+    ? `Overlaps volume "${other.name}" mounted at ${other.dest}.`
+    : undefined;
 }
 
-function validateHotVolumeNameField(
+function validateVolumeNameField(
   name: string,
   takenNames: ReadonlySet<string>,
 ): string | undefined {
   if (!name) return "Enter a volume name (e.g. checkpoints).";
-  if (!isValidHotVolumeName(name)) {
+  if (!isValidAttachedVolumeName(name)) {
     return "Use 1-63 chars starting with a letter or digit (letters, digits, _, ., or -).";
   }
   if (takenNames.has(name)) return `Volume "${name}" is already configured.`;
   return undefined;
 }
 
-function validateOpTargetDraft(
-  op: HotVolumeOpDraft,
-  eligibleOps: readonly HotVolumeEligibleOp[],
-  existingVolumes: readonly DeploymentVolume[],
-): string | undefined {
-  const info = eligibleOps.find((item) => item.id === op.id);
-  if (!info || !info.eligible) {
-    return info?.reason || `Operation "${op.id}" cannot receive hot volumes.`;
-  }
-  const target = op.target.trim();
-  const problem = hotVolumeTargetProblem(target);
-  if (problem) return problem;
-  return findTargetConflict(op.id, target, existingVolumes, eligibleOps);
+/** The target an op draft asks for: an empty field means the placeholder's default. */
+function draftTarget(draft: AttachVolumeOpDraft, volumeName: string): string {
+  return draft.target.trim() || defaultVolumeTarget(volumeName);
 }
 
-/** Validates a hot-volume mount form against node & deployment-manager rules. */
-export function validateHotVolumeDraft(
-  draft: HotVolumeDraft,
+function validateOpTargetDraft(
+  draft: AttachVolumeOpDraft,
+  volumeName: string,
   context: {
-    eligibleOps: readonly HotVolumeEligibleOp[];
+    containerOps: readonly ContainerOp[];
+    existingVolumes: readonly DeploymentVolume[];
+  },
+): string | undefined {
+  const { containerOps, existingVolumes } = context;
+  const op = containerOps.find((item) => item.id === draft.id);
+  if (!op) return `Operation "${draft.id}" is not in the active revision.`;
+  const target = draftTarget(draft, volumeName);
+  const problem = volumeTargetProblem(target);
+  if (problem) return problem;
+  return findTargetConflict(op, target, existingVolumes, containerOps);
+}
+
+/** Validates the attach-volume form with the node's and deployment manager's rules. */
+export function validateAttachVolumeDraft(
+  draft: AttachVolumeDraft,
+  context: {
+    containerOps: readonly ContainerOp[];
     existingVolumes: readonly DeploymentVolume[];
     staticVolumeNames: readonly string[];
   },
-): HotVolumeDraftErrors {
+): AttachVolumeDraftErrors {
   const takenNames = new Set([
     ...context.staticVolumeNames,
     ...context.existingVolumes.map((v) => v.name),
@@ -205,16 +221,12 @@ export function validateHotVolumeDraft(
   const selected = draft.ops.filter((op) => op.enabled);
 
   for (const op of selected) {
-    const err = validateOpTargetDraft(
-      op,
-      context.eligibleOps,
-      context.existingVolumes,
-    );
+    const err = validateOpTargetDraft(op, draft.name.trim(), context);
     if (err) targets[op.id] = err;
   }
 
   return {
-    name: validateHotVolumeNameField(draft.name.trim(), takenNames),
+    name: validateVolumeNameField(draft.name.trim(), takenNames),
     ...validateS3VolumeForm(draft.s3),
     ops:
       selected.length === 0
@@ -224,7 +236,7 @@ export function validateHotVolumeDraft(
   };
 }
 
-export function hasHotVolumeDraftErrors(errors: HotVolumeDraftErrors): boolean {
+export function hasAttachVolumeDraftErrors(errors: AttachVolumeDraftErrors): boolean {
   return Boolean(
     errors.name ||
       errors.bucket ||
@@ -239,7 +251,7 @@ export function hasHotVolumeDraftErrors(errors: HotVolumeDraftErrors): boolean {
 
 /** Builds the `deployment.volumes.add` request body from a validated draft. */
 export function buildAttachVolumeBody(
-  draft: HotVolumeDraft,
+  draft: AttachVolumeDraft,
 ): DeploymentAttachVolumeBody {
   const name = draft.name.trim();
   const s3 = draft.s3;
@@ -249,7 +261,7 @@ export function buildAttachVolumeBody(
     .filter((op) => op.enabled)
     .map((op) => ({
       id: op.id,
-      target: op.target.trim() || name,
+      target: draftTarget(op, name),
       readonly: op.readonly,
     }));
   return {
@@ -287,11 +299,11 @@ export function deploymentVolumeS3Form(
 /** Converts a `DeploymentVolume` into container mount rows for `VolumeCard`. */
 export function deploymentVolumeMounts(
   volume: DeploymentVolume,
-  eligibleOps: readonly HotVolumeEligibleOp[],
+  containerOps: readonly ContainerOp[],
 ): VolumeMount[] {
-  return resolveVolumeOps(volume, eligibleOps).map((op) => ({
+  return resolveVolumeOps(volume, containerOps).map((op) => ({
     opId: op.id,
-    dest: hotVolumeContainerPath(op.target),
+    dest: op.target,
     readonly: op.readonly,
   }));
 }
@@ -299,7 +311,7 @@ export function deploymentVolumeMounts(
 /** Projects a `DeploymentVolume` with known credentials into a `DeployVolume` for the file viewer. */
 export function deploymentVolumeToDeployVolume(
   volume: DeploymentVolume,
-  eligibleOps: readonly HotVolumeEligibleOp[],
+  containerOps: readonly ContainerOp[],
   credentials?: S3VolumeForm,
 ): DeployVolume | null {
   if (!credentials?.accessKeyId || !credentials?.secretAccessKey) return null;
@@ -308,7 +320,7 @@ export function deploymentVolumeToDeployVolume(
     name: volume.name,
     kind: "s3",
     s3: deploymentVolumeS3Form(volume, credentials),
-    mounts: deploymentVolumeMounts(volume, eligibleOps),
+    mounts: deploymentVolumeMounts(volume, containerOps),
   };
 }
 
