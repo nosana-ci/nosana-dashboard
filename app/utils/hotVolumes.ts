@@ -3,7 +3,13 @@ import type {
   DeploymentVolume,
   DeploymentVolumeJobResult,
 } from "@nosana/api";
-import type { JobDefinition } from "@nosana/kit";
+import {
+  HOT_VOLUMES_ROOT,
+  hotVolumeContainerPath,
+  hotVolumeTargetProblem,
+  hotVolumeTargetsOverlap,
+  type JobDefinition,
+} from "@nosana/kit";
 import {
   inferS3Provider,
   type DeployVolume,
@@ -15,12 +21,11 @@ import {
   type S3FieldErrors,
 } from "./deployVolumeValidation";
 
-/** Container root where dynamically mounted volumes appear (`ro,rslave` staging). */
-export const CONTAINER_VOLUMES_ROOT = "/mnt/nosana/volumes";
+/** Container root under which a relative hot-volume target appears. */
+export const CONTAINER_VOLUMES_ROOT = HOT_VOLUMES_ROOT;
 /** Maximum concurrently hot-mounted volumes per job (matches node runtime cap). */
 export const MAX_HOT_VOLUMES = 10;
 export const HOT_VOLUME_NAME_MAX_LENGTH = 63;
-export const HOT_VOLUME_TARGET_MAX_LENGTH = 128;
 
 const HOT_VOLUME_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 
@@ -109,29 +114,6 @@ export function isValidHotVolumeName(value: string): boolean {
   );
 }
 
-/** Validates a relative target subpath under `/mnt/nosana/volumes`. */
-export function isValidHotVolumeTarget(value: string): boolean {
-  if (
-    !value ||
-    value.length > HOT_VOLUME_TARGET_MAX_LENGTH ||
-    value.startsWith("/") ||
-    value.endsWith("/")
-  ) {
-    return false;
-  }
-  return value.split("/").every((segment) => isValidHotVolumeName(segment));
-}
-
-/** True when two relative targets in the same op collide or nest. */
-export function targetsOverlap(a: string, b: string): boolean {
-  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
-}
-
-/** Resolves the container path inside an op for a relative hot-volume target. */
-export function hotVolumePath(target: string): string {
-  return `${CONTAINER_VOLUMES_ROOT}/${target}`;
-}
-
 export function createEmptyHotVolumeS3(): S3VolumeForm {
   return {
     provider: "aws",
@@ -171,8 +153,8 @@ function findTargetConflict(
 ): string | undefined {
   for (const vol of existingVolumes) {
     for (const op of resolveVolumeOps(vol, eligibleOps)) {
-      if (op.id === opId && targetsOverlap(op.target, target)) {
-        return `Overlaps mounted volume "${vol.name}" at "${op.target}".`;
+      if (op.id === opId && hotVolumeTargetsOverlap(op.target, target)) {
+        return `Overlaps mounted volume "${vol.name}" at ${hotVolumeContainerPath(op.target)}.`;
       }
     }
   }
@@ -201,9 +183,8 @@ function validateOpTargetDraft(
     return info?.reason || `Operation "${op.id}" cannot receive hot volumes.`;
   }
   const target = op.target.trim();
-  if (!isValidHotVolumeTarget(target)) {
-    return "Use a relative subpath (e.g. checkpoints or models/v2) without leading or trailing slashes.";
-  }
+  const problem = hotVolumeTargetProblem(target);
+  if (problem) return problem;
   return findTargetConflict(op.id, target, existingVolumes, eligibleOps);
 }
 
@@ -310,7 +291,7 @@ export function deploymentVolumeMounts(
 ): VolumeMount[] {
   return resolveVolumeOps(volume, eligibleOps).map((op) => ({
     opId: op.id,
-    dest: hotVolumePath(op.target),
+    dest: hotVolumeContainerPath(op.target),
     readonly: op.readonly,
   }));
 }

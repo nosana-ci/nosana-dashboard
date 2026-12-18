@@ -3,7 +3,10 @@
     <div class="hv-ops-head">
       <span class="hv-ops-label">Container mounts</span>
       <span class="hv-ops-hint">
-        Mounted under <code class="is-family-monospace">{{ CONTAINER_VOLUMES_ROOT }}/</code>
+        Relative paths go under
+        <code class="is-family-monospace">{{ CONTAINER_VOLUMES_ROOT }}/</code>;
+        start with <code class="is-family-monospace">/</code> to mount anywhere
+        else, such as <code class="is-family-monospace">/home/data</code>
       </span>
     </div>
 
@@ -41,7 +44,10 @@
           class="hv-op-config"
         >
           <div class="hv-target-wrap">
-            <span class="hv-target-prefix is-family-monospace">
+            <span
+              v-if="!isAbsoluteHotVolumeTarget(draftFor(op.id)?.target ?? '')"
+              class="hv-target-prefix is-family-monospace"
+            >
               {{ CONTAINER_VOLUMES_ROOT }}/
             </span>
             <input
@@ -51,7 +57,7 @@
               :value="draftFor(op.id)?.target ?? ''"
               :placeholder="defaultTarget || 'volume-name'"
               :disabled="disabled"
-              :aria-label="`Mount subpath for ${op.id}`"
+              :aria-label="`Mount path for ${op.id}`"
               spellcheck="false"
               @input="
                 updateTarget(op.id, ($event.target as HTMLInputElement).value)
@@ -82,6 +88,7 @@
 </template>
 
 <script setup lang="ts">
+import { isAbsoluteHotVolumeTarget } from "@nosana/kit";
 import {
   CONTAINER_VOLUMES_ROOT,
   type HotVolumeEligibleOp,

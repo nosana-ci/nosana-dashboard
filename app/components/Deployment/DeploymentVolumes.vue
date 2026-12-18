@@ -82,9 +82,9 @@
     <div v-else-if="!totalCount && !addingVolume" class="vol-empty">
       <p class="vol-empty-title">No volumes mounted</p>
       <p class="vol-empty-sub">
-        Mount an S3 bucket live into running containers under
+        Mount an S3 bucket live into running containers, under
         <code class="is-family-monospace">{{ CONTAINER_VOLUMES_ROOT }}/</code>
-        without restarting the deployment.
+        or at any path you choose, without restarting the deployment.
       </p>
     </div>
 

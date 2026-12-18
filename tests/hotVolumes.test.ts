@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { HOT_VOLUME_RESERVED_ROOTS } from "@nosana/kit";
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -20,13 +21,10 @@ const {
   deploymentVolumeS3Form,
   deploymentVolumeToDeployVolume,
   hasHotVolumeDraftErrors,
-  hotVolumePath,
   isStagingPathConflict,
   isValidHotVolumeName,
-  isValidHotVolumeTarget,
   resolveVolumeOps,
   summarizeVolumeJobOutcomes,
-  targetsOverlap,
   validateHotVolumeDraft,
 } = await import("../app/utils/hotVolumes.ts");
 
@@ -98,24 +96,59 @@ test("isStagingPathConflict and collectHotVolumeOps identify eligible vs blocked
   assert.match(ops[1]!.reason ?? "", /\/mnt\/nosana\/volumes/);
 });
 
-test("hot volume name, target, and overlap validators match node runtime rules", () => {
+test("hot volume names match node runtime rules", () => {
   assert.equal(isValidHotVolumeName("checkpoints"), true);
   assert.equal(isValidHotVolumeName("v1.0_test-a"), true);
   assert.equal(isValidHotVolumeName("-bad"), false);
   assert.equal(isValidHotVolumeName("a".repeat(64)), false);
+});
 
-  assert.equal(isValidHotVolumeTarget("checkpoints"), true);
-  assert.equal(isValidHotVolumeTarget("models/v2/lora"), true);
-  assert.equal(isValidHotVolumeTarget("/leading"), false);
-  assert.equal(isValidHotVolumeTarget("trailing/"), false);
-  assert.equal(isValidHotVolumeTarget("a/../b"), false);
-  assert.equal(isValidHotVolumeTarget("a//b"), false);
+const draftTargetError = (target: string, existingVolumes = [existingDeploymentVolume]) =>
+  validateHotVolumeDraft(
+    {
+      name: "checkpoints",
+      s3: validS3,
+      ops: [{ id: "trainer", enabled: true, target, readonly: false }],
+    },
+    { eligibleOps: collectHotVolumeOps(sampleDefinition), existingVolumes, staticVolumeNames: [] },
+  ).targets.trainer;
 
-  assert.equal(targetsOverlap("models", "models"), true);
-  assert.equal(targetsOverlap("models", "models/v2"), true);
-  assert.equal(targetsOverlap("models/v2", "models"), true);
-  assert.equal(targetsOverlap("models", "models-v2"), false);
-  assert.equal(hotVolumePath("models/v2"), `${CONTAINER_VOLUMES_ROOT}/models/v2`);
+test("validateHotVolumeDraft accepts relative and absolute targets the node accepts", () => {
+  for (const target of ["checkpoints", "ckpts/run1", "/home/data", "/opt/models-v2"]) {
+    assert.equal(draftTargetError(target), undefined, target);
+  }
+});
+
+test("validateHotVolumeDraft refuses targets the node refuses, saying why", () => {
+  for (const root of HOT_VOLUME_RESERVED_ROOTS) {
+    assert.match(draftTargetError(`${root}/x`) ?? "", new RegExp(`under ${root}\\.$`), root);
+  }
+  assert.match(draftTargetError("/mnt") ?? "", /under \/mnt\/nosana\/volumes\./);
+  assert.match(draftTargetError("/") ?? "", /container's root/);
+  assert.match(draftTargetError("/home/../etc") ?? "", /plain path/);
+  assert.match(draftTargetError("trailing/") ?? "", /relative target/);
+  assert.match(draftTargetError("") ?? "", /required/);
+});
+
+test("validateHotVolumeDraft finds overlaps between relative and absolute targets by container path", () => {
+  const atModels = { ...existingDeploymentVolume, ops: [{ id: "trainer", target: "models", readonly: false }] };
+  assert.match(
+    draftTargetError(`${CONTAINER_VOLUMES_ROOT}/models/v2`, [atModels]) ?? "",
+    /under \/mnt\/nosana\/volumes\./,
+  );
+  const atHome = { ...existingDeploymentVolume, ops: [{ id: "trainer", target: "/home", readonly: false }] };
+  assert.equal(
+    draftTargetError("/home/data", [atHome]),
+    'Overlaps mounted volume "weights" at /home.',
+  );
+  assert.equal(draftTargetError("/homes", [atHome]), undefined);
+});
+
+test("deploymentVolumeMounts shows an absolute target as the container path it is", () => {
+  const atHome = { ...existingDeploymentVolume, ops: [{ id: "trainer", target: "/home/data", readonly: true }] };
+  assert.deepEqual(deploymentVolumeMounts(atHome, collectHotVolumeOps(sampleDefinition)), [
+    { opId: "trainer", dest: "/home/data", readonly: true },
+  ]);
 });
 
 test("validateHotVolumeDraft catches duplicate names, ineligible ops, and nested target overlaps", () => {

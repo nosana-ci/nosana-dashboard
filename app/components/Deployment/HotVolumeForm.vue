@@ -4,9 +4,9 @@
       <div>
         <h3 class="hv-form-title">Mount cloud volume</h3>
         <p class="hv-form-sub">
-          Attach an S3 bucket live to running containers under
+          Attach an S3 bucket live to running containers, under
           <code class="is-family-monospace">{{ CONTAINER_VOLUMES_ROOT }}/</code>
-          without restarting them.
+          or at any path you choose, without restarting them.
         </p>
       </div>
     </div>
