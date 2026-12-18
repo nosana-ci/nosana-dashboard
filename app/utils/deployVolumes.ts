@@ -305,28 +305,13 @@ export function nextVolumeName(
   return `${base}-${index}`;
 }
 
-/** Generates a unique default container mount path for a newly added volume. */
-export function defaultMountPath(
-  kind: VolumeKind,
-  existingDests: string[],
-): string {
-  const used = new Set(existingDests);
-  const base = kind === "s3" ? "/storage" : "/shared";
-  if (!used.has(base)) return base;
-  let index = 2;
-  while (used.has(`${base}-${index}`)) index += 1;
-  return `${base}-${index}`;
-}
-
-/** Creates a new editable volume with sensible default name and mount(s). */
+/** Creates an editable volume whose mount paths are left for the user to enter. */
 export function createDeployVolume(
   kind: VolumeKind,
   existing: DeployVolume[],
   containerOps: ContainerOpRef[],
 ): DeployVolume {
   const name = nextVolumeName(existing, kind);
-  const existingDests = existing.flatMap((v) => v.mounts.map((m) => m.dest));
-  const dest = defaultMountPath(kind, existingDests);
   const targetOps =
     kind === "local" && containerOps.length > 1
       ? containerOps
@@ -337,7 +322,7 @@ export function createDeployVolume(
     name,
     kind,
     s3: emptyS3Form(),
-    mounts: targetOps.map((op) => ({ opId: op.id, dest, readonly: false })),
+    mounts: targetOps.map((op) => ({ opId: op.id, dest: "", readonly: false })),
   };
 }
 

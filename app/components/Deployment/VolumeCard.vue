@@ -104,7 +104,10 @@
             {{ mount.readonly ? "Read-only" : "Read / write" }}
           </span>
 
-          <div v-if="canUnmount" class="vol-mount-actions ml-auto">
+          <div
+            v-if="canUnmount && unmountableOps?.includes(mount.opId)"
+            class="vol-mount-actions ml-auto"
+          >
             <button
               v-if="confirmMountKey !== mountKey(mount, idx)"
               type="button"
@@ -135,9 +138,38 @@
           </div>
         </li>
       </ul>
-      <p v-else class="vol-mounts-empty">
-        Declared in the job definition, not mounted by any container.
-      </p>
+      <div v-else class="vol-mounts-empty">
+        <p>Not mounted by any container of the active revision.</p>
+        <div v-if="canUnmount" class="vol-mount-actions">
+          <button
+            v-if="!confirmDetach"
+            type="button"
+            class="vol-unmount-btn"
+            :disabled="unmounting"
+            @click="confirmDetach = true"
+          >
+            Detach
+          </button>
+          <template v-else>
+            <button
+              type="button"
+              class="vol-unmount-btn is-confirm"
+              :disabled="unmounting"
+              @click="emit('detach')"
+            >
+              {{ unmounting ? "Detaching…" : "Confirm" }}
+            </button>
+            <button
+              type="button"
+              class="vol-inline-btn"
+              :disabled="unmounting"
+              @click="confirmDetach = false"
+            >
+              Cancel
+            </button>
+          </template>
+        </div>
+      </div>
     </div>
   </article>
 </template>
@@ -157,16 +189,20 @@ const props = defineProps<{
   volume: VolumeCardData;
   canBrowse?: boolean;
   canUnmount?: boolean;
+  /** Ops whose mount can be undone here: those the volume was attached to, not the job definition's own. */
+  unmountableOps?: readonly string[];
   unmounting?: boolean;
 }>();
 
 const emit = defineEmits<{
   browse: [];
   unmount: [mount: VolumeMount];
+  detach: [];
 }>();
 
 const revealed = ref(false);
 const confirmMountKey = ref("");
+const confirmDetach = ref(false);
 
 const mountKey = (mount: VolumeMount, idx: number) =>
   `${mount.opId}:${mount.dest}:${idx}`;
@@ -178,7 +214,10 @@ const hasCredentials = computed(() =>
 watch(
   () => props.unmounting,
   (active, wasActive) => {
-    if (wasActive && !active) confirmMountKey.value = "";
+    if (wasActive && !active) {
+      confirmMountKey.value = "";
+      confirmDetach.value = false;
+    }
   },
 );
 </script>
@@ -217,7 +256,10 @@ watch(
 .vol-mount-dest { padding: 2px 7px; border-radius: 6px; background: $white; border: 1px solid $border-soft; font-size: 0.82rem; color: $text; }
 .vol-mount-mode { padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba($secondary, 0.12); color: $secondary-text; &.is-ro { background: $surface-track; color: $text-muted; } }
 .vol-mount-actions { display: flex; align-items: center; gap: 0.35rem; }
-.vol-mounts-empty { margin: 0; font-size: 0.85rem; color: $text-muted; }
+.vol-mounts-empty {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; font-size: 0.85rem; color: $text-muted;
+  p { margin: 0; }
+}
 .vol-inline-btn {
   padding: 2px 8px; border-radius: 6px; border: 1px solid $border-soft; background: $white; color: $text-muted;
   font-family: $family-sans-serif; font-size: 11px; font-weight: 600; cursor: pointer;
