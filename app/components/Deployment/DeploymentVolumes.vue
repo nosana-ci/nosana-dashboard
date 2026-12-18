@@ -94,9 +94,11 @@
         :volume="toAttachedCardData(vol)"
         :can-browse="Boolean(credentialsFor(vol.name))"
         :can-unmount="canManageVolumes && hasSessionAuth"
+        :unmountable-ops="attachedOpIds(vol)"
         :unmounting="unmountingName === vol.name"
         @browse="browseAttachedVolume(vol)"
         @unmount="handleUnmount(vol, $event.opId)"
+        @detach="keepOnly(vol, [])"
       />
 
       <VolumeCard
@@ -127,12 +129,14 @@ import type {
 import type { JobDefinition } from "@nosana/kit";
 import { useWallet } from "@nosana/solana-vue";
 import type { DeployVolume, S3VolumeForm } from "~/utils/deployVolumes";
+import { MAX_VOLUMES_PER_JOB } from "@nosana/kit";
 import {
-  MAX_VOLUMES_PER_JOB,
   collectContainerOps,
   deploymentVolumeMounts,
   deploymentVolumeS3Form,
   deploymentVolumeToDeployVolume,
+  resolveVolumeOps,
+  type ResolvedVolumeOp,
 } from "~/utils/attachedVolumes";
 import { useDeploymentVolumes } from "~/composables/useDeploymentVolumes";
 import AttachVolumeForm from "~/components/Deployment/AttachVolumeForm.vue";
@@ -172,7 +176,7 @@ const {
   failedJobs,
   reload,
   addVolume,
-  unmountVolumeOp,
+  keepVolumeOps,
   clearNotices,
 } = useDeploymentVolumes(() => props.deploymentId, hasSessionAuth);
 
@@ -243,10 +247,20 @@ const handleMountSubmit = async (
   }
 };
 
-const handleUnmount = async (volume: DeploymentVolume, opId: string) => {
-  const fullyRemoved = await unmountVolumeOp(volume, opId, containerOps.value);
-  if (fullyRemoved) emit("unmounted", volume.name);
+/** The ops a volume was attached to, whose mounts can be undone here; the job definition's own cannot. */
+const attachedOpIds = (volume: DeploymentVolume): string[] =>
+  resolveVolumeOps(volume, containerOps.value).map((op) => op.id);
+
+const keepOnly = async (volume: DeploymentVolume, keptOps: ResolvedVolumeOp[]) => {
+  const detached = await keepVolumeOps(volume, keptOps);
+  if (detached) emit("unmounted", volume.name);
 };
+
+const handleUnmount = (volume: DeploymentVolume, opId: string) =>
+  keepOnly(
+    volume,
+    resolveVolumeOps(volume, containerOps.value).filter((op) => op.id !== opId),
+  );
 
 const browseAttachedVolume = (volume: DeploymentVolume) => {
   const mapped = deploymentVolumeToDeployVolume(

@@ -39,7 +39,6 @@
               :class="{ 'is-danger': Boolean(targetErrors[op.id]) }"
               :value="draftFor(op.id)?.target ?? ''"
               placeholder="Required absolute path, e.g. /data"
-              required
               :disabled="disabled"
               :aria-label="`Mount path for ${op.id}`"
               spellcheck="false"
@@ -83,7 +82,7 @@
         </svg>
       </span>
       <div class="av-cover-note-text">
-        <strong>Anything already at the mount path is replaced</strong>
+        <strong>Anything already at the mount path is hidden</strong>
         <span>
           While the volume is mounted, the running container sees the bucket's
           contents there instead of its own files and, unless the mount is
@@ -128,11 +127,7 @@ const patchOp = (opId: string, patch: Partial<AttachVolumeOpDraft>) => {
 };
 
 const toggleOp = (opId: string, enabled: boolean) => {
-  const existing = draftFor(opId);
-  patchOp(opId, {
-    enabled,
-    target: existing?.target ?? "",
-  });
+  patchOp(opId, { enabled });
 };
 
 const updateTarget = (opId: string, target: string) => {

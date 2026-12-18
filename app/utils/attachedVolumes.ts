@@ -19,8 +19,6 @@ import {
   type S3FieldErrors,
 } from "./deployVolumeValidation";
 
-/** Maximum cloud volumes mounted per job (matches the node and deployment manager cap). */
-export const MAX_VOLUMES_PER_JOB = 10;
 export const ATTACHED_VOLUME_NAME_MAX_LENGTH = 63;
 
 const ATTACHED_VOLUME_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
@@ -29,6 +27,7 @@ const ATTACHED_VOLUME_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 export interface OpVolumeMount {
   name: string;
   dest: string;
+  readonly: boolean;
 }
 
 /** A `container/run` op of the active revision, the only kind that takes volumes. */
@@ -68,7 +67,7 @@ interface RawOp {
   type?: unknown;
   args?: {
     image?: unknown;
-    volumes?: Array<{ name?: unknown; dest?: unknown }>;
+    volumes?: Array<{ name?: unknown; dest?: unknown; readonly?: unknown }>;
   };
 }
 
@@ -85,9 +84,16 @@ export function collectContainerOps(
     result.push({
       id: op.id,
       image: typeof op.args?.image === "string" ? op.args.image : "",
-      volumes: (op.args?.volumes ?? []).filter(
-        (vol): vol is OpVolumeMount =>
-          typeof vol?.name === "string" && typeof vol.dest === "string",
+      volumes: (op.args?.volumes ?? []).flatMap((vol) =>
+        typeof vol?.name === "string" && typeof vol.dest === "string"
+          ? [
+              {
+                name: vol.name,
+                dest: vol.dest,
+                readonly: vol.readonly === true,
+              },
+            ]
+          : [],
       ),
     });
   }
@@ -141,7 +147,11 @@ function otherMountsOf(
   const attached = existingVolumes.flatMap((vol) =>
     resolveVolumeOps(vol, containerOps)
       .filter((resolved) => resolved.id === op.id)
-      .map((resolved) => ({ name: vol.name, dest: resolved.target })),
+      .map((resolved) => ({
+        name: vol.name,
+        dest: resolved.target,
+        readonly: resolved.readonly,
+      })),
   );
   return [...op.volumes, ...attached];
 }
@@ -287,16 +297,26 @@ export function deploymentVolumeS3Form(
   };
 }
 
-/** Converts a `DeploymentVolume` into container mount rows for `VolumeCard`. */
+/**
+ * Where a `DeploymentVolume` is mounted, as `VolumeCard` rows: where the job
+ * definition's own ops mount it, then where its `ops` say, as the
+ * deployment manager mounts it.
+ */
 export function deploymentVolumeMounts(
   volume: DeploymentVolume,
   containerOps: readonly ContainerOp[],
 ): VolumeMount[] {
-  return resolveVolumeOps(volume, containerOps).map((op) => ({
+  const fromDefinition = containerOps.flatMap((op) =>
+    op.volumes
+      .filter((mount) => mount.name === volume.name)
+      .map(({ dest, readonly }) => ({ opId: op.id, dest, readonly })),
+  );
+  const fromOps = resolveVolumeOps(volume, containerOps).map((op) => ({
     opId: op.id,
     dest: op.target,
     readonly: op.readonly,
   }));
+  return [...fromDefinition, ...fromOps];
 }
 
 /** Projects a `DeploymentVolume` with known credentials into a `DeployVolume` for the file viewer. */

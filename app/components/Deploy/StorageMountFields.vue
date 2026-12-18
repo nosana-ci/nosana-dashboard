@@ -17,7 +17,6 @@
           type="text"
           spellcheck="false"
           placeholder="Required absolute path, e.g. /data"
-          required
           @input="setMountDest(singleOp.id, readValue($event))"
         />
         <p v-if="mountErrors[singleOp.id]" class="help is-danger">
@@ -59,7 +58,6 @@
               type="text"
               spellcheck="false"
               placeholder="Required absolute path, e.g. /data"
-              required
               :aria-label="`Mount path for ${op.id}`"
               @input="setMountDest(op.id, readValue($event))"
             />

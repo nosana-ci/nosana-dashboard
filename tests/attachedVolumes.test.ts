@@ -33,7 +33,7 @@ const sampleDefinition = {
     {
       id: "trainer",
       type: "container/run",
-      args: { image: "pytorch/pytorch:latest", volumes: [{ name: "data", dest: "/data" }] },
+      args: { image: "pytorch/pytorch:latest", volumes: [{ name: "data", dest: "/data", readonly: true }] },
     },
     {
       id: "evaluator",
@@ -66,14 +66,14 @@ const existingDeploymentVolume = {
   bucket: "my-bucket/weights",
   url: "https://acct.r2.cloudflarestorage.com",
   region: "auto",
-  ops: [{ id: "trainer", target: "/mnt/nosana/volumes/models", readonly: false }],
+  ops: [{ id: "trainer", target: "/home/models", readonly: false }],
   created_at: "2026-12-17T00:00:00Z",
   updated_at: "2026-12-17T00:00:00Z",
 };
 
 test("collectContainerOps lists container/run ops with the volumes they mount themselves", () => {
   assert.deepEqual(collectContainerOps(sampleDefinition), [
-    { id: "trainer", image: "pytorch/pytorch:latest", volumes: [{ name: "data", dest: "/data" }] },
+    { id: "trainer", image: "pytorch/pytorch:latest", volumes: [{ name: "data", dest: "/data", readonly: true }] },
     { id: "evaluator", image: "alpine", volumes: [] },
   ]);
 });
@@ -96,7 +96,7 @@ const draftTargetError = (target: string, existingVolumes = [existingDeploymentV
   ).targets.trainer;
 
 test("validateAttachVolumeDraft accepts absolute targets the node accepts", () => {
-  for (const target of ["/mnt/nosana/volumes/checkpoints", "/home/data", "/opt/models-v2", "/srv"]) {
+  for (const target of ["/home/checkpoints", "/home/data", "/opt/models-v2", "/srv"]) {
     assert.equal(draftTargetError(target), undefined, target);
   }
 });
@@ -125,6 +125,33 @@ test("deploymentVolumeMounts shows each target as the container path it is", () 
   ]);
 });
 
+test("deploymentVolumeMounts also shows where the job definition mounts the volume", () => {
+  const declared = { ...existingDeploymentVolume, name: "data", ops: [{ id: "evaluator", target: "/srv/data", readonly: false }] };
+  assert.deepEqual(deploymentVolumeMounts(declared, collectContainerOps(sampleDefinition)), [
+    { opId: "trainer", dest: "/data", readonly: true },
+    { opId: "evaluator", dest: "/srv/data", readonly: false },
+  ]);
+  assert.deepEqual(deploymentVolumeMounts({ ...declared, ops: undefined }, collectContainerOps(sampleDefinition)), [
+    { opId: "trainer", dest: "/data", readonly: true },
+  ]);
+});
+
+test("validateAttachVolumeDraft ignores the path of an op that is not selected", () => {
+  const errors = validateAttachVolumeDraft(
+    {
+      name: "checkpoints",
+      s3: validS3,
+      ops: [
+        { id: "trainer", enabled: true, target: "/home/ckpts", readonly: false },
+        { id: "evaluator", enabled: false, target: "", readonly: false },
+      ],
+    },
+    { containerOps: collectContainerOps(sampleDefinition), existingVolumes: [], staticVolumeNames: [] },
+  );
+  assert.deepEqual(errors.targets, {});
+  assert.equal(hasAttachVolumeDraftErrors(errors), false);
+});
+
 test("validateAttachVolumeDraft catches duplicate names, unknown ops, and nested target overlaps", () => {
   const containerOps = collectContainerOps(sampleDefinition);
 
@@ -133,7 +160,7 @@ test("validateAttachVolumeDraft catches duplicate names, unknown ops, and nested
       name: "weights",
       s3: validS3,
       ops: [
-        { id: "trainer", enabled: true, target: "/mnt/nosana/volumes/models/v2", readonly: true },
+        { id: "trainer", enabled: true, target: "/home/models/v2", readonly: true },
         { id: "gone", enabled: true, target: "/srv", readonly: false },
       ],
     },
@@ -211,7 +238,7 @@ test("buildAttachVolumeBody, projection helpers, and job outcome summaries match
 
   const mounts = deploymentVolumeMounts(existingDeploymentVolume, containerOps);
   assert.deepEqual(mounts, [
-    { opId: "trainer", dest: "/mnt/nosana/volumes/models", readonly: false },
+    { opId: "trainer", dest: "/home/models", readonly: false },
   ]);
 
   assert.equal(
@@ -224,7 +251,7 @@ test("buildAttachVolumeBody, projection helpers, and job outcome summaries match
     validS3,
   );
   assert.equal(browsable?.name, "weights");
-  assert.equal(browsable?.mounts[0]?.dest, "/mnt/nosana/volumes/models");
+  assert.equal(browsable?.mounts[0]?.dest, "/home/models");
 
   const summary = summarizeVolumeJobOutcomes(
     [

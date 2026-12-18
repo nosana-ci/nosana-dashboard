@@ -107,32 +107,30 @@ const nameTouched = ref(false);
 const submitted = ref(false);
 const s3 = ref<S3VolumeForm>(createEmptyAttachS3());
 
-const buildInitialOps = (ops: ContainerOp[]): AttachVolumeOpDraft[] =>
-  ops.map((op) => ({
-    id: op.id,
-    enabled: true,
-    target: "",
-    readonly: false,
-  }));
+/**
+ * One draft per container op, keeping any already in `previous`. A lone op
+ * starts selected; with several, the user picks the ones that get the volume.
+ */
+const buildOpDrafts = (
+  ops: readonly ContainerOp[],
+  previous: readonly AttachVolumeOpDraft[] = [],
+): AttachVolumeOpDraft[] =>
+  ops.map(
+    (op) =>
+      previous.find((draft) => draft.id === op.id) ?? {
+        id: op.id,
+        enabled: ops.length === 1,
+        target: "",
+        readonly: false,
+      },
+  );
 
-const opDrafts = ref<AttachVolumeOpDraft[]>(
-  buildInitialOps(props.containerOps),
-);
+const opDrafts = ref<AttachVolumeOpDraft[]>(buildOpDrafts(props.containerOps));
 
 watch(
   () => props.containerOps,
   (ops) => {
-    const existing = new Map(opDrafts.value.map((d) => [d.id, d]));
-    opDrafts.value = ops.map((op) => {
-      const prev = existing.get(op.id);
-      if (prev) return prev;
-      return {
-        id: op.id,
-        enabled: true,
-        target: "",
-        readonly: false,
-      };
-    });
+    opDrafts.value = buildOpDrafts(ops, opDrafts.value);
   },
 );
 
