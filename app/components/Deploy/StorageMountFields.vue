@@ -16,7 +16,8 @@
           :class="{ 'is-danger': Boolean(mountErrors[singleOp.id]) }"
           type="text"
           spellcheck="false"
-          :placeholder="defaultPlaceholder"
+          placeholder="Required absolute path, e.g. /data"
+          required
           @input="setMountDest(singleOp.id, readValue($event))"
         />
         <p v-if="mountErrors[singleOp.id]" class="help is-danger">
@@ -57,7 +58,8 @@
               :class="{ 'is-danger': Boolean(mountErrors[op.id]) }"
               type="text"
               spellcheck="false"
-              :placeholder="defaultPlaceholder"
+              placeholder="Required absolute path, e.g. /data"
+              required
               :aria-label="`Mount path for ${op.id}`"
               @input="setMountDest(op.id, readValue($event))"
             />
@@ -101,10 +103,6 @@ const emit = defineEmits<{
   "update:modelValue": [mounts: VolumeMount[]];
 }>();
 
-const defaultPlaceholder = computed(() =>
-  props.kind === "s3" ? "/storage" : "/shared",
-);
-
 const singleOp = computed(() =>
   props.containerOps.length === 1 ? props.containerOps[0] : null,
 );
@@ -142,10 +140,9 @@ const toggleOpMount = (opId: string, enabled: boolean) => {
     );
     return;
   }
-  const dest = props.modelValue[0]?.dest || defaultPlaceholder.value;
   emit("update:modelValue", [
     ...props.modelValue,
-    { opId, dest, readonly: false },
+    { opId, dest: "", readonly: false },
   ]);
 };
 </script>

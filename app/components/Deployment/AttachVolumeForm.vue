@@ -4,9 +4,9 @@
       <div>
         <h3 class="av-form-title">Mount cloud volume</h3>
         <p class="av-form-sub">
-          Attach an S3 bucket to the running containers at any path you
-          choose, without restarting them. Containers the deployment starts
-          later have it from the start.
+          Attach an S3 bucket to the running containers at any path you choose,
+          without restarting them. Containers the deployment starts later have
+          it from the start.
         </p>
       </div>
     </div>
@@ -43,11 +43,9 @@
     <VolumeOpTargets
       v-model="opDrafts"
       :container-ops="containerOps"
-      :default-target="defaultTarget"
       :target-errors="shownTargetErrors"
       :ops-error="submitted ? errors.ops : undefined"
       :disabled="disabled"
-      @custom-target="markTargetCustomized"
     />
 
     <p v-if="submitError" class="av-submit-err" role="alert">
@@ -76,11 +74,7 @@
 </template>
 
 <script setup lang="ts">
-import type {
-  DeploymentAttachVolumeBody,
-  DeploymentVolume,
-} from "@nosana/api";
-import { defaultVolumeTarget } from "@nosana/kit";
+import type { DeploymentAttachVolumeBody, DeploymentVolume } from "@nosana/api";
 import DeployStorageS3Fields from "~/components/Deploy/StorageS3Fields.vue";
 import VolumeOpTargets from "~/components/Deployment/VolumeOpTargets.vue";
 import type { S3VolumeForm } from "~/utils/deployVolumes";
@@ -112,18 +106,18 @@ const name = ref("");
 const nameTouched = ref(false);
 const submitted = ref(false);
 const s3 = ref<S3VolumeForm>(createEmptyAttachS3());
-const customizedTargets = ref<Set<string>>(new Set());
 
-const defaultTarget = computed(() => defaultVolumeTarget(name.value.trim()));
 const buildInitialOps = (ops: ContainerOp[]): AttachVolumeOpDraft[] =>
   ops.map((op) => ({
     id: op.id,
     enabled: true,
-    target: defaultTarget.value,
+    target: "",
     readonly: false,
   }));
 
-const opDrafts = ref<AttachVolumeOpDraft[]>(buildInitialOps(props.containerOps));
+const opDrafts = ref<AttachVolumeOpDraft[]>(
+  buildInitialOps(props.containerOps),
+);
 
 watch(
   () => props.containerOps,
@@ -135,22 +129,12 @@ watch(
       return {
         id: op.id,
         enabled: true,
-        target: defaultTarget.value,
+        target: "",
         readonly: false,
       };
     });
   },
 );
-
-watch(defaultTarget, (target) => {
-  opDrafts.value = opDrafts.value.map((op) =>
-    customizedTargets.value.has(op.id) ? op : { ...op, target },
-  );
-});
-
-const markTargetCustomized = (opId: string) => {
-  customizedTargets.value.add(opId);
-};
 
 const hasContainerOp = computed(() => props.containerOps.length > 0);
 
@@ -204,25 +188,80 @@ onMounted(() => nameInput.value?.focus());
   flex-direction: column;
   gap: 1.1rem;
 }
-.av-form-title { margin: 0; font-size: 0.98rem; font-weight: 600; color: $text; }
-.av-form-sub { margin: 0.25rem 0 0; font-size: 0.82rem; color: $text-muted; }
+.av-form-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: $text;
+}
+.av-form-sub {
+  margin: 0.25rem 0 0;
+  font-size: 0.82rem;
+  color: $text-muted;
+}
 .av-name-field {
-  display: flex; flex-direction: column; gap: 0.3rem; max-width: 340px;
-  .label { margin: 0; color: $text; font-weight: 600; }
-  .help { margin: 0; }
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-width: 340px;
+  .label {
+    margin: 0;
+    color: $text;
+    font-weight: 600;
+  }
+  .help {
+    margin: 0;
+  }
   .input {
-    border: 1px solid $border-soft; border-radius: $input-radius; background: $white; color: $text; box-shadow: none; font-size: 0.875rem;
-    &:focus { border-color: $secondary; box-shadow: 0 0 0 3px rgba($secondary, 0.18); }
-    &.is-danger { border-color: $danger; }
+    border: 1px solid $border-soft;
+    border-radius: $input-radius;
+    background: $white;
+    color: $text;
+    box-shadow: none;
+    font-size: 0.875rem;
+    &:focus {
+      border-color: $secondary;
+      box-shadow: 0 0 0 3px rgba($secondary, 0.18);
+    }
+    &.is-danger {
+      border-color: $danger;
+    }
   }
 }
-.av-req { margin-left: 4px; font-family: $title-family; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: $secondary-text; }
-.av-submit-err { margin: 0; font-size: 0.82rem; color: $danger; }
-.av-form-actions { display: flex; align-items: center; gap: 0.5rem; }
+.av-req {
+  margin-left: 4px;
+  font-family: $title-family;
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: $secondary-text;
+}
+.av-submit-err {
+  margin: 0;
+  font-size: 0.82rem;
+  color: $danger;
+}
+.av-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
 html.dark-mode {
-  .av-form-title, .av-name-field .label { color: $white; }
-  .av-form-sub { color: #8a948a; }
-  .av-req { color: $secondary; }
-  .av-name-field .input { background: rgba($white, 0.05); border-color: rgba($white, 0.12); color: $white; }
+  .av-form-title,
+  .av-name-field .label {
+    color: $white;
+  }
+  .av-form-sub {
+    color: #8a948a;
+  }
+  .av-req {
+    color: $secondary;
+  }
+  .av-name-field .input {
+    background: rgba($white, 0.05);
+    border-color: rgba($white, 0.12);
+    color: $white;
+  }
 }
 </style>

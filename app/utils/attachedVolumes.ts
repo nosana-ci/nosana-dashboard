@@ -4,7 +4,6 @@ import type {
   DeploymentVolumeJobResult,
 } from "@nosana/api";
 import {
-  defaultVolumeTarget,
   volumeTargetProblem,
   volumeTargetsOverlap,
   type JobDefinition,
@@ -117,29 +116,20 @@ export function createEmptyAttachS3(): S3VolumeForm {
 
 /**
  * Where each op sees a `DeploymentVolume`, by the deployment manager's rule:
- * its explicit `ops` that name a container op, at the default target unless
- * one is given, or, when it has none, every container op at the default
- * target, unless an op mounts the volume itself in the job definition.
+ * exactly its `ops` that name a container op. A volume without `ops` is
+ * mounted only where the job definition's own `op.args.volumes` mount it.
  */
 export function resolveVolumeOps(
-  volume: Pick<DeploymentVolume, "name" | "ops">,
+  volume: Pick<DeploymentVolume, "ops">,
   containerOps: readonly ContainerOp[],
 ): ResolvedVolumeOp[] {
-  const target = defaultVolumeTarget(volume.name);
-  if (volume.ops?.length) {
-    return volume.ops
-      .filter((op) => containerOps.some((item) => item.id === op.id))
-      .map((op) => ({
-        id: op.id,
-        target: op.target || target,
-        readonly: Boolean(op.readonly),
-      }));
-  }
-  const mountedByDefinition = containerOps.some((op) =>
-    op.volumes.some((vol) => vol.name === volume.name),
-  );
-  if (mountedByDefinition) return [];
-  return containerOps.map((op) => ({ id: op.id, target, readonly: false }));
+  return (volume.ops ?? [])
+    .filter((op) => containerOps.some((item) => item.id === op.id))
+    .map((op) => ({
+      id: op.id,
+      target: op.target,
+      readonly: Boolean(op.readonly),
+    }));
 }
 
 /** The other volumes an op sees: its own from the job definition and the deployment's. */
@@ -182,14 +172,13 @@ function validateVolumeNameField(
   return undefined;
 }
 
-/** The target an op draft asks for: an empty field means the placeholder's default. */
-function draftTarget(draft: AttachVolumeOpDraft, volumeName: string): string {
-  return draft.target.trim() || defaultVolumeTarget(volumeName);
+/** The path an op draft asks for, as typed. */
+function draftTarget(draft: AttachVolumeOpDraft): string {
+  return draft.target.trim();
 }
 
 function validateOpTargetDraft(
   draft: AttachVolumeOpDraft,
-  volumeName: string,
   context: {
     containerOps: readonly ContainerOp[];
     existingVolumes: readonly DeploymentVolume[];
@@ -198,7 +187,7 @@ function validateOpTargetDraft(
   const { containerOps, existingVolumes } = context;
   const op = containerOps.find((item) => item.id === draft.id);
   if (!op) return `Operation "${draft.id}" is not in the active revision.`;
-  const target = draftTarget(draft, volumeName);
+  const target = draftTarget(draft);
   const problem = volumeTargetProblem(target);
   if (problem) return problem;
   return findTargetConflict(op, target, existingVolumes, containerOps);
@@ -221,7 +210,7 @@ export function validateAttachVolumeDraft(
   const selected = draft.ops.filter((op) => op.enabled);
 
   for (const op of selected) {
-    const err = validateOpTargetDraft(op, draft.name.trim(), context);
+    const err = validateOpTargetDraft(op, context);
     if (err) targets[op.id] = err;
   }
 
@@ -236,7 +225,9 @@ export function validateAttachVolumeDraft(
   };
 }
 
-export function hasAttachVolumeDraftErrors(errors: AttachVolumeDraftErrors): boolean {
+export function hasAttachVolumeDraftErrors(
+  errors: AttachVolumeDraftErrors,
+): boolean {
   return Boolean(
     errors.name ||
       errors.bucket ||
@@ -261,7 +252,7 @@ export function buildAttachVolumeBody(
     .filter((op) => op.enabled)
     .map((op) => ({
       id: op.id,
-      target: draftTarget(op, name),
+      target: draftTarget(op),
       readonly: op.readonly,
     }));
   return {

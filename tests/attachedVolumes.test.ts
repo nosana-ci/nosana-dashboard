@@ -108,7 +108,7 @@ test("validateAttachVolumeDraft refuses targets the node refuses, saying why", (
   assert.match(draftTargetError("/") ?? "", /container's root/);
   assert.match(draftTargetError("/home/../etc") ?? "", /plain path/);
   assert.match(draftTargetError("checkpoints") ?? "", /absolute path/);
-  assert.equal(draftTargetError(""), undefined, "an empty target means the default");
+  assert.equal(draftTargetError(""), "A target is required.", "an empty target is rejected");
 });
 
 test("validateAttachVolumeDraft refuses a target on, over or under another volume of the op", () => {
@@ -165,14 +165,13 @@ test("validateAttachVolumeDraft catches duplicate names, unknown ops, and nested
 
 test("resolveVolumeOps follows the deployment manager's rule", () => {
   const containerOps = collectContainerOps(sampleDefinition);
-  assert.deepEqual(resolveVolumeOps({ name: "weights", ops: undefined }, containerOps), [
-    { id: "trainer", target: "/mnt/nosana/volumes/weights", readonly: false },
-    { id: "evaluator", target: "/mnt/nosana/volumes/weights", readonly: false },
-  ]);
-  assert.deepEqual(resolveVolumeOps({ name: "data", ops: undefined }, containerOps), []);
+  assert.deepEqual(resolveVolumeOps({ ops: undefined }, containerOps), []);
   assert.deepEqual(
-    resolveVolumeOps({ name: "weights", ops: [{ id: "evaluator" }, { id: "gone", target: "/x" }] }, containerOps),
-    [{ id: "evaluator", target: "/mnt/nosana/volumes/weights", readonly: false }],
+    resolveVolumeOps(
+      { ops: [{ id: "evaluator", target: "/weights" }, { id: "gone", target: "/x" }] },
+      containerOps,
+    ),
+    [{ id: "evaluator", target: "/weights", readonly: false }],
   );
 });
 
@@ -183,7 +182,7 @@ test("buildAttachVolumeBody, projection helpers, and job outcome summaries match
     s3: validS3,
     ops: [
       { id: "trainer", enabled: true, target: "/home/ckpts", readonly: true },
-      { id: "evaluator", enabled: true, target: " ", readonly: false },
+      { id: "evaluator", enabled: true, target: " /checkpoints ", readonly: false },
       { id: "other", enabled: false, target: "/ignored", readonly: false },
     ],
   });
@@ -201,7 +200,7 @@ test("buildAttachVolumeBody, projection helpers, and job outcome summaries match
     },
     ops: [
       { id: "trainer", target: "/home/ckpts", readonly: true },
-      { id: "evaluator", target: "/mnt/nosana/volumes/checkpoints", readonly: false },
+      { id: "evaluator", target: "/checkpoints", readonly: false },
     ],
   });
 
