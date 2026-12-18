@@ -343,18 +343,15 @@ export function cudaVersions(option: RequirementOption): string[] {
   );
 }
 
-/**
- * The requirements the hosts in `options` can meet. A spec from a draft can
- * sit outside them (a minimum above every host, a country no host is in, a
- * metric no host reports): those are dropped, so a set never carries a
- * boundary no host meets.
- */
+/** Drop unsupported draft settings, preserving job defaults even when no host qualifies. */
 export function keepSupportedRequirements(
   requirements: Requirements,
   options: RequirementOptions,
+  defaults: Requirements = {},
 ): Requirements {
   return Object.fromEntries(
     Object.entries(requirements).filter(([key, value]) => {
+      if (defaults[key] === value) return true;
       const option = options.metrics.find((metric) => metric.key === key);
       if (!option) return false;
       if (option.key === "cuda_driver_version") {
