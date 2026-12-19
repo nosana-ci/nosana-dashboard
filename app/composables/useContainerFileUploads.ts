@@ -33,6 +33,7 @@ export interface ContainerUploadsDeps {
   objects: Ref<FileBrowserObjectEntry[]>;
   actionError: Ref<string>;
   loadDirectory: () => Promise<void>;
+  invalidateListings: () => void;
 }
 
 interface UploadTarget {
@@ -181,9 +182,11 @@ function createUploadRunner(deps: ContainerUploadsDeps, state: RunnerState) {
         },
       });
       if (!isActive(token, localController.signal, target.sessionKey)) return;
+      deps.invalidateListings();
       await finishUploadBatch(deps, state, target, { list, overwriteNames, result });
     } catch (err: unknown) {
       if (token !== uploadSeq || deps.sessionKey.value !== target.sessionKey) return;
+      deps.invalidateListings();
       state.statusMessage.value = "";
       if (!isAbortError(err)) {
         deps.actionError.value = classifyContainerFileError(err, "Upload failed.").message;

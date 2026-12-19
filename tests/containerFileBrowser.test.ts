@@ -1,3 +1,5 @@
+import { computed } from "vue";
+import type { NodeJobFiles, NodeJobFilesListResult } from "@nosana/api";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -293,4 +295,99 @@ test("security helpers guard URL schemes, prototype extensions, and invalid uplo
       ),
     /Invalid filename/,
   );
+});
+
+const { createDirectoryLoader, createListingState } = await import(
+  "../app/composables/containerDirectoryLoader.ts"
+);
+
+function folder(path: string, name: string): NodeJobFilesListResult {
+  return {
+    path,
+    truncated: false,
+    entries: [
+      { path: joinPosixPath(path, name), name, size: 1, type: "file", mode: "0644", mtime: null },
+    ],
+  };
+}
+
+function browser(list: NodeJobFiles["list"]) {
+  const state = createListingState();
+  const loader = createDirectoryLoader(
+    async () => ({
+      list,
+      info: async () => ({ workingDir: "/app", user: "worker", mounts: [] }),
+    }),
+    computed(() => "worker"),
+    state,
+  );
+  const navigate = (path: string) => {
+    state.currentPath.value = path;
+    state.objects.value = [];
+    return loader.navigate();
+  };
+  return { loader, state, navigate };
+}
+
+test("a revisit shows cached rows synchronously and replaces them when the request finishes", async () => {
+  const pending = Promise.withResolvers<NodeJobFilesListResult>();
+  let visits = 0;
+  const { loader, state, navigate } = browser(async ({ path = "/" } = {}) => {
+    if (path === "/app" && visits++ > 0) return pending.promise;
+    return folder(path, "old");
+  });
+  await loader.initContainer();
+  await navigate("/etc");
+  const revisit = navigate("/app");
+  assert.equal(state.loading.value, false);
+  assert.equal(state.objects.value[0]?.name, "old");
+  pending.resolve(folder("/app", "new"));
+  await revisit;
+  assert.equal(state.objects.value[0]?.name, "new");
+});
+
+test("late responses cannot replace a newer folder or repopulate a canceled session", async () => {
+  const pending = Promise.withResolvers<NodeJobFilesListResult>();
+  const { loader, state, navigate } = browser(async ({ path = "/" } = {}) =>
+    path === "/slow" ? pending.promise : folder(path, "current"),
+  );
+  await loader.initContainer();
+  const slow = navigate("/slow");
+  await Promise.resolve();
+  await navigate("/fast");
+  pending.resolve(folder("/slow", "late"));
+  await slow;
+  assert.equal(state.currentPath.value, "/fast");
+  assert.equal(state.objects.value[0]?.name, "current");
+  loader.cancel();
+  const next = navigate("/app");
+  assert.equal(state.loading.value, true);
+  assert.equal(state.objects.value.length, 0);
+  await next;
+});
+
+test("mutations, refresh, expiry and failed requests discard stale folders", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let failed = false;
+  const { loader, state, navigate } = browser(async ({ path = "/" } = {}) => {
+    if (failed) throw new Error("offline");
+    return folder(path, "file");
+  });
+  await loader.initContainer();
+  for (const invalidate of [loader.refresh, loader.afterMutation, loader.invalidate, () => t.mock.timers.tick(16000)]) {
+    await navigate("/etc");
+    await invalidate();
+    const revisit = navigate("/app");
+    assert.equal(state.loading.value, true);
+    assert.equal(state.objects.value.length, 0);
+    await revisit;
+  }
+  failed = true;
+  await navigate("/app");
+  assert.equal(state.objects.value.length, 0);
+  assert.ok(state.errorMessage.value);
+  failed = false;
+  await navigate("/app");
+  assert.equal(state.errorMessage.value, "");
+  assert.equal(state.objects.value[0]?.name, "file");
 });
