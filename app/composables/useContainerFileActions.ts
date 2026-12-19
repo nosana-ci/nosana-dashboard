@@ -230,6 +230,7 @@ function createRemoveAction(
       if (isFolder) deps.folders.value = deps.folders.value.filter((f) => f.prefix !== path);
       else deps.objects.value = deps.objects.value.filter((o) => o.key !== path);
       deps.confirmDeleteKey.value = "";
+      await deps.loadDirectory();
     } catch (err: unknown) {
       if (guard.isCurrent(snap) && !isAbortError(err)) {
         deps.actionError.value = classifyContainerFileError(err, "Delete failed.").message;
